@@ -1,4 +1,5 @@
 from panda3d.core import Vec3
+import sys
 
 
 class Character:
@@ -9,7 +10,7 @@ class Character:
         self.max_speed = 35.0
         self.acceleration = 18.0
         self.friction = 6.0
-        self.turn_speed = 65.0
+        self.turn_speed = 50.0
         self.velocity_vec = Vec3(0, 0, 0)
         self.drift_factor = 0.85
 
@@ -17,12 +18,26 @@ class Character:
         self.camera_pitch = 15.0
         self.camera_heading = 0.0
 
-        self.model = base.loader.loadModel("model/car/scene.gltf")
-        self.model.reparentTo(base.render)
+        try:
+            self.model = base.render.attachNewNode("player_root")
+
+            self.visual_model = base.loader.loadModel("models/car/source/Car.glb")
+            self.visual_model.reparentTo(self.model)
+            self.visual_model.setP(90)
+
+
+            self.visual_model.setH(180)
+        except OSError:
+            print("Модель машины не найдена.")
+            sys.exit(1)
+
         self.model.setPos(pos)
 
-    def handle_mouse_look(self, dt):
-        """if not self.base.mouseWatcherNode.hasMouse():
+    def mouse_look(self, key_map, dt):
+        if not key_map["rmb"]:
+            return
+
+        if not self.base.mouseWatcherNode.hasMouse():
             return
 
         md = self.base.win.getPointer(0)
@@ -32,13 +47,9 @@ class Character:
         self.base.win.movePointer(0, int(center_x), int(center_y))
 
         self.camera_heading -= (md.getX() - center_x) * self.mouse_sensitivity * dt
-        self.camera_pitch -= (md.getY() - center_y) * self.mouse_sensitivity * dt
-        self.camera_pitch = max(-30.0, min(85.0, self.camera_pitch))
-
-        self.base.camera.setHpr(self.camera_heading, self.camera_pitch, 0)"""
-        pass
-
-    def handle_movement(self, key_map, dt):
+        self.camera_pitch += (md.getY() - center_y) * self.mouse_sensitivity * dt
+        self.camera_pitch = max(5.0, min(60.0, self.camera_pitch))
+    def movement(self, key_map, dt):
         if key_map["forward"]:
             self.speed += self.acceleration * dt
         elif key_map["backward"]:
@@ -65,7 +76,3 @@ class Character:
 
     def get_pos(self):
         return self.model.getPos()
-
-
-
-
