@@ -1,0 +1,71 @@
+from panda3d.core import Vec3
+
+
+class Character:
+    def __init__(self, base, pos=Vec3(0, 0, 0)):
+        self.base = base
+
+        self.speed = 0.0
+        self.max_speed = 35.0
+        self.acceleration = 18.0
+        self.friction = 6.0
+        self.turn_speed = 65.0
+        self.velocity_vec = Vec3(0, 0, 0)
+        self.drift_factor = 0.85
+
+        self.mouse_sensitivity = 40.0
+        self.camera_pitch = 15.0
+        self.camera_heading = 0.0
+
+        self.model = base.loader.loadModel("model/car/scene.gltf")
+        self.model.reparentTo(base.render)
+        self.model.setPos(pos)
+
+    def handle_mouse_look(self, dt):
+        """if not self.base.mouseWatcherNode.hasMouse():
+            return
+
+        md = self.base.win.getPointer(0)
+        center_x = self.base.win.getProperties().getXSize() / 2
+        center_y = self.base.win.getProperties().getYSize() / 2
+
+        self.base.win.movePointer(0, int(center_x), int(center_y))
+
+        self.camera_heading -= (md.getX() - center_x) * self.mouse_sensitivity * dt
+        self.camera_pitch -= (md.getY() - center_y) * self.mouse_sensitivity * dt
+        self.camera_pitch = max(-30.0, min(85.0, self.camera_pitch))
+
+        self.base.camera.setHpr(self.camera_heading, self.camera_pitch, 0)"""
+        pass
+
+    def handle_movement(self, key_map, dt):
+        if key_map["forward"]:
+            self.speed += self.acceleration * dt
+        elif key_map["backward"]:
+            self.speed -= self.acceleration * dt
+        else:
+            if self.speed > 0:
+                self.speed = max(0, self.speed - self.friction * dt)
+            elif self.speed < 0:
+                self.speed = min(0, self.speed + self.friction * dt)
+
+        self.speed = max(-self.max_speed / 2, min(self.max_speed, self.speed))
+
+        if abs(self.speed) > 1.0:
+            direction = 1 if self.speed > 0 else -1
+            if key_map["left"]:  self.model.setH(self.model.getH() + self.turn_speed * direction * dt)
+            if key_map["right"]: self.model.setH(self.model.getH() - self.turn_speed * direction * dt)
+
+        forward_vec = self.base.render.getRelativeVector(self.model, Vec3(0, self.speed, 0))
+        speed_ratio = abs(self.speed) / self.max_speed
+        current_grip = max(0.5, 4.0 * (1.0 - (speed_ratio * self.drift_factor)))
+
+        self.velocity_vec += (forward_vec - self.velocity_vec) * (current_grip * dt)
+        self.model.setPos(self.model.getPos() + self.velocity_vec * dt)
+
+    def get_pos(self):
+        return self.model.getPos()
+
+
+
+
