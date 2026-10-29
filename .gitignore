@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+.idea/
+*.iml
+out/
+
+*.log
+.venv/
+venv/
