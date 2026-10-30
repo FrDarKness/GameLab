@@ -23,8 +23,6 @@ class Character:
 
             self.visual_model = base.loader.loadModel("models/car/source/Car.glb")
             self.visual_model.reparentTo(self.model)
-            self.visual_model.setP(90)
-
 
             self.visual_model.setH(180)
         except OSError:
