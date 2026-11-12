@@ -47,6 +47,7 @@ class Character:
         self.camera_heading -= (md.getX() - center_x) * self.mouse_sensitivity * dt
         self.camera_pitch += (md.getY() - center_y) * self.mouse_sensitivity * dt
         self.camera_pitch = max(5.0, min(60.0, self.camera_pitch))
+
     def movement(self, key_map, dt):
         if key_map["forward"]:
             self.speed += self.acceleration * dt

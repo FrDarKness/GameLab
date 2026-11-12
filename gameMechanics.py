@@ -98,8 +98,8 @@ class GameMechanics(ShowBase):
         import math
         pos = self.player.get_pos()
 
-        cam_dist = 14.0
-        cam_height = 3.5
+        cam_dist = 8.0
+        cam_height = 2.5
 
         if self.key_map["rmb"]:
             heading_rad = math.radians(self.player.camera_heading)
