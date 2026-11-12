@@ -24,7 +24,7 @@ class Character:
             self.visual_model = base.loader.loadModel("models/car/source/Car.glb")
             self.visual_model.reparentTo(self.model)
 
-            self.visual_model.setH(180)
+            self.visual_model.setHpr(180, 90, 0)
         except OSError:
             print("Модель машины не найдена.")
             sys.exit(1)

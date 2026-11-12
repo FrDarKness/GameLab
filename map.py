@@ -9,6 +9,7 @@ class Map:
             self.map = self.base.loader.loadModel("models/map/Map.glb")
             self.map.setScale(1, 1, 1)
             self.map.setPos(0, 0, 0)
+            self.map.setP(90)
         except OSError:
             print("Модель карты не найдена.")
             sys.exit(1)

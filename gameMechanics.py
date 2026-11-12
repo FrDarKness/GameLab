@@ -3,7 +3,8 @@ import sys
 from direct.showbase.ShowBase import ShowBase
 from panda3d.core import WindowProperties, Vec3, ClockObject, Filename, getModelPath
 from panda3d.core import CollisionTraverser, CollisionNode, CollisionRay, CollisionHandlerQueue, CollideMask
-from panda3d.core import DirectionalLight, AmbientLight
+from panda3d.core import DirectionalLight, AmbientLight, KeyboardButton
+
 
 from character import Character
 from map import Map
@@ -61,14 +62,6 @@ class GameMechanics(ShowBase):
 
     def init_input(self):
         self.key_map = {"forward": False, "backward": False, "left": False, "right": False, "rmb": False}
-        self.accept("w", self.set_key, ["forward", True])
-        self.accept("w-up", self.set_key, ["forward", False])
-        self.accept("s", self.set_key, ["backward", True])
-        self.accept("s-up", self.set_key, ["backward", False])
-        self.accept("a", self.set_key, ["left", True])
-        self.accept("a-up", self.set_key, ["left", False])
-        self.accept("d", self.set_key, ["right", True])
-        self.accept("d-up", self.set_key, ["right", False])
 
         self.accept("mouse3", self.set_rmb, [True])
         self.accept("mouse3-up", self.set_rmb, [False])
@@ -142,6 +135,12 @@ class GameMechanics(ShowBase):
 
     def game_loop(self, task):
         dt = self.clock.getDt()
+
+        is_down = self.mouseWatcherNode.is_button_down
+        self.key_map["forward"] = is_down(KeyboardButton.ascii_key('w')) or is_down(KeyboardButton.up())
+        self.key_map["backward"] = is_down(KeyboardButton.ascii_key('s')) or is_down(KeyboardButton.down())
+        self.key_map["left"] = is_down(KeyboardButton.ascii_key('a')) or is_down(KeyboardButton.left())
+        self.key_map["right"] = is_down(KeyboardButton.ascii_key('d')) or is_down(KeyboardButton.right())
 
         self.player.movement(self.key_map, dt)
         self.player.mouse_look(self.key_map, dt)
