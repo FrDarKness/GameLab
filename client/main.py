@@ -1,4 +1,4 @@
-from gameMechanics import GameMechanics
+from client.game.gameMechanics import GameMechanics
 
 if __name__ == '__main__':
     game = GameMechanics()

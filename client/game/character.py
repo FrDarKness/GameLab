@@ -21,7 +21,7 @@ class Character:
         try:
             self.model = base.render.attachNewNode("player_root")
 
-            self.visual_model = base.loader.loadModel("models/car/source/Car.glb")
+            self.visual_model = base.loader.loadModel("/home/norman/Projects/Pycharm/PycharmProjects/GameLab/models/car/source/Car.glb")
             self.visual_model.reparentTo(self.model)
             self.visual_model.setP(90)
 
