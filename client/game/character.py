@@ -23,8 +23,10 @@ class Character:
 
             self.visual_model = base.loader.loadModel("models/car/source/Car.glb")
             self.visual_model.reparentTo(self.model)
+            self.visual_model.setP(90)
 
-            self.visual_model.setHpr(180, 90, 0)
+
+            #self.visual_model.setH(180)
         except OSError:
             print("Модель машины не найдена.")
             sys.exit(1)
@@ -47,7 +49,6 @@ class Character:
         self.camera_heading -= (md.getX() - center_x) * self.mouse_sensitivity * dt
         self.camera_pitch += (md.getY() - center_y) * self.mouse_sensitivity * dt
         self.camera_pitch = max(5.0, min(60.0, self.camera_pitch))
-
     def movement(self, key_map, dt):
         if key_map["forward"]:
             self.speed += self.acceleration * dt
