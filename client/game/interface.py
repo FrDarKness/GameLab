@@ -1,4 +1,4 @@
-"""Panda3D menu and room lobby for multiplayer sessions."""
+
 
 import os
 import re
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 class Interface:
-    """Render the game's main menu and multiplayer room lobby."""
+
 
     _ROOM_DIGITS = frozenset("0123456789")
 
@@ -342,7 +342,6 @@ class Interface:
         original_text, original_cursor = snapshot
         current_text = self.room_entry.get()
         if current_text != original_text:
-            # DirectEntry handled the text event itself; do not insert twice.
             if self._input_diagnostics_enabled():
                 print("[input-debug] Native DirectEntry input handled this frame")
             return

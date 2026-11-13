@@ -1,4 +1,4 @@
-"""Visual representation of the other player's car."""
+
 
 from pathlib import Path
 import math
@@ -8,7 +8,6 @@ from panda3d.core import NodePath, Vec3
 
 
 class RemoteCar:
-    """A non-physical car that smoothly follows networked state updates."""
 
     def __init__(self, game: Any, player_id: str, *, smoothing_rate: float = 10.0) -> None:
         self.game = game

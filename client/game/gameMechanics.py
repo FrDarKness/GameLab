@@ -22,9 +22,7 @@ class GameMechanics(ShowBase):
             button_node = button_thrower.node()
             button_node.setKeystrokeEvent("keystroke")
 
-            # The normal ShowBase ButtonThrower is beneath MouseWatcher, which
-            # can filter input while the pointer is over DirectGUI.  Attach a
-            # second observer directly to MouseAndKeyboard for the room field.
+
             mouse_and_keyboard = button_thrower.getParent().getParent()
             raw_button_thrower = mouse_and_keyboard.attachNewNode(
                 ButtonThrower(f"GameLabRawButtons-{index}")
@@ -119,7 +117,7 @@ class GameMechanics(ShowBase):
         self.camera.reparentTo(self.render)
 
     def init_input(self):
-        self.key_map = {"forward": False, "backward": False, "left": False, "right": False, "rmb": False}
+        self.key_map = {"forward": False, "backward": False, "left": False, "right": False, "handbrake": False, "rmb": False}
         self.accept("w", self.set_key, ["forward", True])
         self.accept("w-up", self.set_key, ["forward", False])
         self.accept("s", self.set_key, ["backward", True])
@@ -128,6 +126,9 @@ class GameMechanics(ShowBase):
         self.accept("a-up", self.set_key, ["left", False])
         self.accept("d", self.set_key, ["right", True])
         self.accept("d-up", self.set_key, ["right", False])
+
+        self.accept("space", self.set_key, ["handbrake", True])
+        self.accept("space-up", self.set_key, ["handbrake", False])
 
         self.accept("mouse3", self.set_rmb, [True])
         self.accept("mouse3-up", self.set_rmb, [False])
