@@ -21,12 +21,12 @@ class Character:
         try:
             self.model = base.render.attachNewNode("player_root")
 
-            self.visual_model = base.loader.loadModel("/home/norman/Projects/Pycharm/PycharmProjects/GameLab/models/car/source/Car.glb")
+            self.visual_model = base.loader.loadModel("models/car/source/Car.glb")
             self.visual_model.reparentTo(self.model)
             self.visual_model.setP(90)
 
 
-            self.visual_model.setH(180)
+            #self.visual_model.setH(180)
         except OSError:
             print("Модель машины не найдена.")
             sys.exit(1)
