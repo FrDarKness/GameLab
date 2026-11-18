@@ -1,5 +1,3 @@
-"""Run the API with ``python -m server``."""
-
 import uvicorn
 
 from server.config import settings
