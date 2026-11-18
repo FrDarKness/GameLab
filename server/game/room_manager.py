@@ -1,5 +1,3 @@
-"""Concurrency-safe in-memory registry of game rooms."""
-
 import asyncio
 import secrets
 from typing import TYPE_CHECKING
@@ -74,7 +72,6 @@ class RoomManager:
     async def get_other_players(
         self, room_id: str, player_id: str
     ) -> list[tuple[str, "WebSocket"]]:
-        """Return a snapshot of room members other than the sender."""
         async with self._lock:
             room = self._rooms.get(room_id)
             if room is None:

@@ -1,5 +1,3 @@
-"""WebSocket client isolated from Panda3D's main thread."""
-
 import asyncio
 import json
 import logging
@@ -16,12 +14,6 @@ logger = logging.getLogger(__name__)
 
 
 class NetworkClient:
-    """Run a WebSocket connection in its own thread and asyncio loop.
-
-    The game thread communicates with the network thread only through
-    ``queue.Queue`` instances. No Panda3D objects are accessed here.
-    """
-
     def __init__(
         self,
         uri: str,
@@ -46,7 +38,6 @@ class NetworkClient:
         self._async_stop: asyncio.Event | None = None
 
     def connect(self) -> bool:
-        """Start connecting in a background thread; return False if already running."""
         with self._lifecycle_lock:
             if self._thread is not None and self._thread.is_alive():
                 return False
@@ -62,11 +53,6 @@ class NetworkClient:
             return True
 
     def disconnect(self, timeout: float | None = 5.0) -> bool:
-        """Request a clean shutdown and wait for the network thread.
-
-        Returns True when the thread has stopped, or False if it exceeded
-        ``timeout``. Calling this method from the network thread is unsupported.
-        """
         with self._lifecycle_lock:
             thread = self._thread
             if thread is None or not thread.is_alive():
@@ -84,7 +70,6 @@ class NetworkClient:
         return not thread.is_alive()
 
     def send_message(self, message: dict[str, Any]) -> bool:
-        """Queue a JSON object for sending; return False while disconnected."""
         if not isinstance(message, dict):
             raise TypeError("message must be a dictionary")
         json.dumps(message)  # Fail in the caller's thread for non-JSON values.
@@ -96,11 +81,9 @@ class NetworkClient:
         return True
 
     def get_message(self, timeout: float | None = None) -> dict[str, Any]:
-        """Wait for the next server message or network event."""
         return self.incoming_queue.get(timeout=timeout)
 
     def drain_messages(self, max_messages: int | None = None) -> list[dict[str, Any]]:
-        """Return all currently queued messages, up to the optional limit."""
         messages: list[dict[str, Any]] = []
         while max_messages is None or len(messages) < max_messages:
             try:
@@ -131,9 +114,6 @@ class NetworkClient:
         if self._stop_requested.is_set():
             self._async_stop.set()
             return
-        # ``websockets.connect`` returns an awaitable ``Connect`` object,
-        # not a coroutine, so create_task() rejects it on websockets 12+.
-        # ensure_future() accepts both coroutines and general awaitables.
         connect_task = asyncio.ensure_future(
             websockets.connect(
                 self.uri,

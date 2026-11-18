@@ -1,5 +1,3 @@
-"""Decode WebSocket messages and publish them to the game thread."""
-
 import json
 import logging
 from queue import Queue
@@ -9,7 +7,6 @@ logger = logging.getLogger(__name__)
 
 
 class MessageHandler:
-    """Keep wire-format handling outside Panda3D's game loop."""
 
     def __init__(self, incoming_queue: Queue[dict[str, Any]]) -> None:
         self._incoming_queue = incoming_queue

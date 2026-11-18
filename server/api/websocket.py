@@ -1,5 +1,3 @@
-"""WebSocket endpoint for creating and joining game rooms."""
-
 import asyncio
 import logging
 import math

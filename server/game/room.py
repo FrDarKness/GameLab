@@ -1,5 +1,3 @@
-"""In-memory state for a single two-player game room."""
-
 from enum import Enum
 from typing import TYPE_CHECKING
 
@@ -15,11 +13,6 @@ class RoomState(str, Enum):
 
 
 class Room:
-    """A room with a maximum of two connected players.
-
-    Mutations are coordinated by ``RoomManager``'s lock.
-    """
-
     MAX_PLAYERS = 2
 
     def __init__(self, room_id: str) -> None:

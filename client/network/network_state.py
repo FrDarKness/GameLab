@@ -1,5 +1,3 @@
-"""Thread-safe connection state shared with the game thread."""
-
 from enum import Enum
 from threading import Lock
 
@@ -13,7 +11,6 @@ class ConnectionStatus(str, Enum):
 
 
 class NetworkState:
-    """A small thread-safe holder for network connection status."""
 
     def __init__(self) -> None:
         self._lock = Lock()

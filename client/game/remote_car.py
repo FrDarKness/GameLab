@@ -1,5 +1,3 @@
-
-
 from pathlib import Path
 import math
 from typing import Any

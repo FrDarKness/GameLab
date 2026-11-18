@@ -1,5 +1,3 @@
-"""Environment based settings for the development server."""
-
 from dataclasses import dataclass
 import os
 

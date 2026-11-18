@@ -11,7 +11,7 @@ class Map:
             self.map.setPos(0, 0, 0)
 
         except OSError:
-            print("Модель карты не найдена.")
+            print("Модель карты не найдена")
             sys.exit(1)
 
         self.map.reparentTo(self.base.render)

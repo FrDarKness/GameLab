@@ -1,6 +1,7 @@
 import os
 import sys
 from direct.showbase.ShowBase import ShowBase
+from direct.task.Task import Task
 from panda3d.core import WindowProperties, Vec3, ClockObject, Filename, getModelPath
 from panda3d.core import ButtonThrower
 from panda3d.core import CollisionTraverser, CollisionNode, CollisionRay, CollisionHandlerQueue, CollideMask
@@ -13,7 +14,7 @@ from .remote_car import RemoteCar
 
 
 class GameMechanics(ShowBase):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
 
         self.input_diagnostics = os.getenv("GAMELAB_INPUT_DIAGNOSTICS") == "1"
@@ -112,12 +113,12 @@ class GameMechanics(ShowBase):
     def _log_keystroke(self, character: str) -> None:
         print(f"[input-debug] Panda raw keystroke: {character!r}")
 
-    def init_camera(self):
+    def init_camera(self) -> None:
         self.disableMouse()
         self.camera.reparentTo(self.render)
 
-    def init_input(self):
-        self.key_map = {"forward": False, "backward": False, "left": False, "right": False, "handbrake": False, "rmb": False}
+    def init_input(self) -> None:
+        self.key_map = {"forward": False, "backward": False, "left": False, "right": False, "handbrake": False, "clutch": False, "rmb": False}
         self.accept("w", self.set_key, ["forward", True])
         self.accept("w-up", self.set_key, ["forward", False])
         self.accept("s", self.set_key, ["backward", True])
@@ -130,12 +131,26 @@ class GameMechanics(ShowBase):
         self.accept("space", self.set_key, ["handbrake", True])
         self.accept("space-up", self.set_key, ["handbrake", False])
 
+        self.accept("c", self.set_key, ["clutch", True])
+        self.accept("c-up", self.set_key, ["clutch", False])
+
+        self.accept("l", self.toggle_car_engine)
+
+        self._gear_keys_held = {"up": False, "down": False}
+
+        self.accept("q", self._on_shift_up_press)
+        self.accept("q-up", self._on_shift_up_release)
+
+        self.accept("e", self._on_shift_down_press)
+        self.accept("e-up", self._on_shift_down_release)
+
+
         self.accept("mouse3", self.set_rmb, [True])
         self.accept("mouse3-up", self.set_rmb, [False])
 
         self.accept("escape", sys.exit)
 
-    def set_rmb(self, value):
+    def set_rmb(self, value: bool) -> None:
         self.key_map["rmb"] = value
         props = WindowProperties()
         if value:
@@ -148,10 +163,42 @@ class GameMechanics(ShowBase):
             props.setMouseMode(WindowProperties.M_absolute)
         self.win.requestProperties(props)
 
-    def set_key(self, key, value):
+    def toggle_car_engine(self) -> None:
+        if not self.gameplay_active:
+            return
+        self.player.toggle_engine()
+        self.interface.update_engine(self.player.engine_on)
+
+    def shift_gear_up(self) -> None:
+        if self.gameplay_active:
+            self.player.shift_up()
+
+    def shift_gear_down(self) -> None:
+        if self.gameplay_active:
+            self.player.shift_down()
+
+    def _on_shift_up_press(self) -> None:
+        if not self.gameplay_active or self._gear_keys_held["up"]:
+            return
+        self._gear_keys_held["up"] = True
+        self.player.shift_up(self.key_map.get("clutch", False))
+
+    def _on_shift_up_release(self) -> None:
+        self._gear_keys_held["up"] = False
+
+    def _on_shift_down_press(self) -> None:
+        if not self.gameplay_active or self._gear_keys_held["down"]:
+            return
+        self._gear_keys_held["down"] = True
+        self.player.shift_down(self.key_map.get("clutch", False))
+
+    def _on_shift_down_release(self) -> None:
+        self._gear_keys_held["down"] = False
+
+    def set_key(self, key: str, value: bool) -> None:
         self.key_map[key] = value
 
-    def ground_collision(self):
+    def ground_collision(self) -> None:
         self.c_traveler.traverse(self.render)
 
         if self.c_queue.getNumEntries() > 0:
@@ -161,7 +208,7 @@ class GameMechanics(ShowBase):
             self.player.model.setZ(ground_z)
 
 
-    def update_camera(self, dt):
+    def update_camera(self, dt: float) -> None:
         import math
         pos = self.player.get_pos()
 
@@ -199,8 +246,7 @@ class GameMechanics(ShowBase):
         target = Vec3(pos.getX(), pos.getY(), pos.getZ() + 1)
         self.camera.lookAt(target, Vec3(0, 0, 1))
 
-
-    def game_loop(self, task):
+    def game_loop(self, task: Task) -> int:
         if not self.gameplay_active:
             return task.cont
 
@@ -212,6 +258,8 @@ class GameMechanics(ShowBase):
         self.update_camera(dt)
         self._update_remote_cars(dt)
         self._send_local_car_state(dt)
+
+        self.interface.update_speedometer(self.player.speed, self.player.gear, self.key_map["clutch"])
 
         return task.cont
 

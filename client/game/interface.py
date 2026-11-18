@@ -1,5 +1,3 @@
-
-
 import os
 import re
 import math
@@ -14,8 +12,8 @@ from client.network import ConnectionStatus, NetworkClient
 logger = logging.getLogger(__name__)
 
 
+# noinspection PyArgumentList
 class Interface:
-
 
     _ROOM_DIGITS = frozenset("0123456789")
 
@@ -122,6 +120,29 @@ class Interface:
         self.race_status.hide()
         self.race_leave_button.hide()
 
+        self.engine_button = DirectButton(
+            parent=game.aspect2d,
+            text="ENGINE: OFF [L]",
+            text_scale=0.032,
+            text_fg=(1, 1, 1, 1),
+            frameColor=(0.55, 0.16, 0.16, 0.95),
+            frameSize=(-0.18, 0.18, -0.045, 0.045),
+            command=self.game.toggle_car_engine,
+            pos=(0.95, 0, -0.73),
+        )
+        self.engine_button.hide()
+
+        self.speedometer = DirectLabel(
+            parent=game.aspect2d,
+            text="0 km/h",
+            text_fg=(0.92, 0.96, 1.0, 1.0),
+            text_scale=0.075,
+            frameColor=(0.025, 0.045, 0.075, 0.85),
+            frameSize=(-0.32, 0.32, -0.06, 0.08),
+            pos=(0.95, 0, -0.85),
+        )
+        self.speedometer.hide()
+
         self._show_main_menu()
 
     def _label(self, text: str, y: float, *, scale: float) -> DirectLabel:
@@ -147,6 +168,26 @@ class Interface:
             pos=(0, 0, y),
         )
 
+    def update_engine(self, is_on: bool) -> None:
+        if is_on:
+            self.engine_button["text"] = "ENGINE: ON [L]"
+            self.engine_button["frameColor"] = (0.14, 0.52, 0.24, 0.95)
+        else:
+            self.engine_button["text"] = "ENGINE: OFF [L]"
+            self.engine_button["frameColor"] = (0.55, 0.16, 0.16, 0.95)
+
+    def update_speedometer(self, speed: float, gear: int = 1, clutch: bool = False) -> None:
+        kmh = int(abs(speed) * 1.5)
+        if gear == -1:
+            gear_text = "R"
+        elif gear == 0:
+            gear_text = "N"
+        else:
+            gear_text = str(gear)
+
+        clutch_tag = " [C]" if clutch else ""
+        self.speedometer["text"] = f"[{gear_text}]{clutch_tag}  {kmh} km/h"
+
     def _set_visible(self, widget: Any, visible: bool) -> None:
         widget.show() if visible else widget.hide()
 
@@ -157,6 +198,8 @@ class Interface:
         self.room_entry["focus"] = 0
         self._remember_room_entry()
         self.race_status.hide()
+        self.engine_button.hide()
+        self.speedometer.hide()
         self.race_leave_button.hide()
         for widget in (self.single_button, self.multiplayer_button):
             self._set_visible(widget, True)
@@ -190,6 +233,8 @@ class Interface:
         self.game.gameplay_active = True
         self.game.render.show()
         self.frame.hide()
+        self.speedometer.show()
+        self.engine_button.show()
 
     def _enter_race_view(self) -> None:
         self.game.gameplay_active = True
@@ -198,12 +243,16 @@ class Interface:
         self.race_status["text"] = f"READY  |  ROOM {self.room_id or ''}"
         self.race_status.show()
         self.race_leave_button.show()
+        self.speedometer.show()
+        self.engine_button.show()
 
     def _return_to_room_lobby(self, status: str) -> None:
         self.game.gameplay_active = False
         self.game.render.hide()
         self.race_status.hide()
         self.race_leave_button.hide()
+        self.engine_button.hide()
+        self.speedometer.hide()
         self.frame.show()
         self.title["text"] = "ROOM LOBBY"
         self.status["text"] = status
@@ -316,7 +365,6 @@ class Interface:
         return state
 
     def queue_raw_room_key(self, button: str) -> None:
-        """Queue a physical-key fallback when the platform omits text events."""
         if not self.room_entry.guiItem.getFocus():
             return
         if button not in self._ROOM_DIGITS and button not in {"backspace", "delete"}:
@@ -388,6 +436,8 @@ class Interface:
     def _show_lobby(self) -> None:
         self.game.gameplay_active = False
         self.game.render.hide()
+        self.engine_button.hide()
+        self.speedometer.hide()
         self.frame.show()
         self.title["text"] = "ROOM LOBBY"
         self._set_visible(self.single_button, False)
@@ -415,6 +465,8 @@ class Interface:
         self._show_main_menu()
         self.game.gameplay_active = False
         self.game.render.hide()
+        self.engine_button.hide()
+        self.speedometer.hide()
 
     def update(self) -> None:
         self._flush_raw_room_keys()

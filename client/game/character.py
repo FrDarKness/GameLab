@@ -7,30 +7,48 @@ class Character:
         self.base = base
 
         self.speed = 0.0
-        self.max_speed = 35.0
-        self.acceleration = 18.0
+        self.max_speed = 100.0
+        self.acceleration = 5.0
         self.friction = 6.0
         self.handbrake_friction = 22.0
-        self.turn_speed = 50.0
+        self.turn_speed = 60.0
+        self.full_turn_speed_threshold = 12.0
         self.velocity_vec = Vec3(0, 0, 0)
-        self.drift_factor = 0.85
+        self.drift_factor = 0.50
 
         self.mouse_sensitivity = 40.0
         self.camera_pitch = 15.0
         self.camera_heading = 0.0
 
+        self.engine_on = False
+        self._last_engine_toggle_time = 0.0
+
+        self.gear = 0
+        self._starter_jerk_timer = 0.0
+        self.gear_specs = {
+            -1: (-15.0, 0.8),
+            0: (0.0, 0.0),
+            1: (30.0, 1.5),
+            2: (50.0, 1.3),
+            3: (60.0, 1.1),
+            4: (75.0, 0.9),
+            5: (90.5, 0.7),
+            6: (100.0, 0.5),
+        }
+        self._last_shift_time = 0.0
+        self._shift_cooldown = 0.15
+
         try:
             self.model = base.render.attachNewNode("player_root")
+            self.model.setPos(pos)
 
             self.visual_model = base.loader.loadModel("models/car/source/Car.glb")
             self.visual_model.reparentTo(self.model)
         except OSError:
-            print("Модель машины не найдена.")
+            print("Модель машины не найдена")
             sys.exit(1)
 
-        self.model.setPos(pos)
-
-    def mouse_look(self, key_map, dt):
+    def mouse_look(self, key_map: dict[str, bool], dt: float) -> None:
         if not key_map["rmb"]:
             return
 
@@ -46,40 +64,103 @@ class Character:
         self.camera_heading -= (md.getX() - center_x) * self.mouse_sensitivity * dt
         self.camera_pitch += (md.getY() - center_y) * self.mouse_sensitivity * dt
         self.camera_pitch = max(5.0, min(60.0, self.camera_pitch))
-    def movement(self, key_map, dt):
+
+    def shift_up(self, clutch_pressed: bool = False) -> bool:
+        if not clutch_pressed:
+            return False
+        if self.gear < 6:
+            self.gear += 1
+            return True
+        return False
+
+    def shift_down(self, clutch_pressed: bool = False) -> bool:
+        if not clutch_pressed:
+            return False
+        if self.gear > -1:
+            self.gear -= 1
+            return True
+        return False
+
+    def toggle_engine(self) -> tuple[bool, bool]:
+        now = self.base.clock.getFrameTime()
+        if now - self._last_engine_toggle_time < 0.25:
+            return self.engine_on, False
+        self._last_engine_toggle_time = now
+
+        if self.engine_on:
+            self.engine_on = False
+            return False, False
+
+        if self.gear == 0:
+            self.engine_on = True
+            return True, False
+
+        self._starter_jerk_timer = 0.35
+        return False, True
+
+    def movement(self, key_map: dict[str, bool], dt: float) -> None:
+        gear_limit, accel_mult = self.gear_specs[self.gear]
+
+        if not self.engine_on and self._starter_jerk_timer > 0:
+            self._starter_jerk_timer = max(0.0, self._starter_jerk_timer - dt)
+            starter_crawl_speed = 1.5
+            if self.gear > 0:
+                self.speed = min(starter_crawl_speed, self.speed + 12.0 * dt)
+            elif self.gear < 0:
+                self.speed = max(-starter_crawl_speed, self.speed - 12.0 * dt)
+
         if key_map.get("handbrake"):
             if self.speed > 0:
-                self.speed = max(0, self.speed - self.handbrake_friction * dt)
+                self.speed = max(0.0, self.speed - self.handbrake_friction * dt)
             elif self.speed < 0:
-                self.speed = min(0, self.speed + self.handbrake_friction * dt)
-        if key_map["forward"]:
-            self.speed += self.acceleration * dt
+                self.speed = min(0.0, self.speed + self.handbrake_friction * dt)
+
+        if self.engine_on and key_map["forward"] and self.gear != 0 and not key_map.get("clutch"):
+            if self.gear > 0:
+                if self.speed < gear_limit:
+                    self.speed = min(gear_limit, self.speed + self.acceleration * accel_mult * dt)
+                else:
+                    self.speed = max(gear_limit, self.speed - self.friction * 1.5 * dt)
+            elif self.gear == -1:
+                if self.speed > gear_limit:
+                    self.speed = max(gear_limit, self.speed - self.acceleration * accel_mult * dt)
+
         elif key_map["backward"]:
-            self.speed -= self.acceleration * dt
-        else:
+            brake_force = self.acceleration * 1.3
             if self.speed > 0:
-                self.speed = max(0, self.speed - self.friction * dt)
+                self.speed = max(0.0, self.speed - brake_force * dt)
             elif self.speed < 0:
-                self.speed = min(0, self.speed + self.friction * dt)
+                self.speed = min(0.0, self.speed + brake_force * dt)
+        else:
+            if self._starter_jerk_timer <= 0:
+                if self.speed > 0:
+                    self.speed = max(0.0, self.speed - self.friction * dt)
+                elif self.speed < 0:
+                    self.speed = min(0.0, self.speed + self.friction * dt)
 
-        self.speed = max(-self.max_speed / 2, min(self.max_speed, self.speed))
+        abs_speed = abs(self.speed)
+        if abs_speed > 0.2:
+            turn_factor = min(1.0, abs_speed / self.full_turn_speed_threshold)
+            current_turn_speed = self.turn_speed * turn_factor
 
-        current_turn_speed = self.turn_speed * 1.25 if key_map.get("handbrake") else self.turn_speed
+            if key_map.get("handbrake"):
+                current_turn_speed *= 1.25
 
-        if abs(self.speed) > 1.0:
             direction = 1 if self.speed > 0 else -1
-            if key_map["left"]:  self.model.setH(self.model.getH() + self.turn_speed * direction * dt)
-            if key_map["right"]: self.model.setH(self.model.getH() - self.turn_speed * direction * dt)
+            if key_map["left"]:
+                self.model.setH(self.model.getH() + current_turn_speed * direction * dt)
+            if key_map["right"]:
+                self.model.setH(self.model.getH() - current_turn_speed * direction * dt)
 
         forward_vec = self.base.render.getRelativeVector(self.model, Vec3(0, self.speed, 0))
         speed_ratio = abs(self.speed) / self.max_speed
-        current_grip = max(0.5, 4.0 * (1.0 - (speed_ratio * self.drift_factor)))
+        current_grip = max(2.0, 7.0 * (1.0 - (speed_ratio * self.drift_factor)))
 
         if key_map.get("handbrake"):
-            current_grip *= 0.25
+            current_grip *= 0.35
 
         self.velocity_vec += (forward_vec - self.velocity_vec) * (current_grip * dt)
         self.model.setPos(self.model.getPos() + self.velocity_vec * dt)
 
-    def get_pos(self):
+    def get_pos(self) -> Vec3:
         return self.model.getPos()

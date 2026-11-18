@@ -1,5 +1,3 @@
-"""Integration coverage for room state relay and remote car interpolation."""
-
 import socket
 import threading
 import time
