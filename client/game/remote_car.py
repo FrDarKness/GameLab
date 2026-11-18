@@ -17,14 +17,14 @@ class RemoteCar:
         self._target_speed = 0.0
 
         self.node: NodePath = game.render.attachNewNode(f"remote_car_{player_id[:8]}")
-        model_path = Path(__file__).resolve().parents[2] / "models" / "car" / "source" / "Car.glb"
-        self.visual: NodePath = game.loader.loadModel(str(model_path))
+        try:
+            self.visual: NodePath = game.loader.loadModel("models/car/source/Car.glb")
+        except OSError:
+            self.node.removeNode()
         if self.visual.isEmpty():
             self.node.removeNode()
-            raise FileNotFoundError(f"Could not load remote car model: {model_path}")
+            raise FileNotFoundError(f"Could not load remote car model")
         self.visual.reparentTo(self.node)
-        self.visual.setP(90)
-        self.visual.setH(180)
         self.node.setPos(self._target_position)
 
     def set_target_state(

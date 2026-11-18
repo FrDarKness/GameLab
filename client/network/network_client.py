@@ -72,7 +72,7 @@ class NetworkClient:
     def send_message(self, message: dict[str, Any]) -> bool:
         if not isinstance(message, dict):
             raise TypeError("message must be a dictionary")
-        json.dumps(message)  # Fail in the caller's thread for non-JSON values.
+        json.dumps(message)
         if self.state.status is not ConnectionStatus.CONNECTED:
             return False
         if self._stop_requested.is_set():
