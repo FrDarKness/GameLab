@@ -212,7 +212,7 @@ class Interface:
 
     def show_multiplayer(self) -> None:
         self.title["text"] = "MULTIPLAYER"
-        self.status["text"] = "Create a room or enter its five-digit number"
+        self.status["text"] = "Create or join a room"
         self.room_label["text"] = ""
         for widget in (self.single_button, self.multiplayer_button):
             self._set_visible(widget, False)

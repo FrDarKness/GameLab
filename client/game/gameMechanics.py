@@ -2,10 +2,23 @@ import os
 import sys
 from direct.showbase.ShowBase import ShowBase
 from direct.task.Task import Task
-from panda3d.core import WindowProperties, Vec3, ClockObject, Filename, getModelPath
-from panda3d.core import ButtonThrower
-from panda3d.core import CollisionTraverser, CollisionNode, CollisionRay, CollisionHandlerQueue, CollideMask
-from panda3d.core import DirectionalLight, AmbientLight
+from panda3d.core import (
+    WindowProperties,
+    Vec3,
+    ClockObject,
+    Filename,
+    getModelPath,
+    ButtonThrower,
+    KeyboardButton,
+    MouseButton,
+    CollisionTraverser,
+    CollisionNode,
+    CollisionRay,
+    CollisionHandlerQueue,
+    CollideMask,
+    DirectionalLight,
+    AmbientLight,
+)
 
 from .character import Character
 from .interface import Interface
@@ -16,6 +29,10 @@ from .remote_car import RemoteCar
 class GameMechanics(ShowBase):
     def __init__(self) -> None:
         super().__init__()
+
+        props = WindowProperties()
+        props.setForeground(True)
+        self.win.requestProperties(props)
 
         self.input_diagnostics = os.getenv("GAMELAB_INPUT_DIAGNOSTICS") == "1"
         self._raw_button_throwers = []
@@ -118,51 +135,94 @@ class GameMechanics(ShowBase):
         self.camera.reparentTo(self.render)
 
     def init_input(self) -> None:
-        self.key_map = {"forward": False, "backward": False, "left": False, "right": False, "handbrake": False, "clutch": False, "rmb": False}
-        self.accept("w", self.set_key, ["forward", True])
-        self.accept("w-up", self.set_key, ["forward", False])
-        self.accept("s", self.set_key, ["backward", True])
-        self.accept("s-up", self.set_key, ["backward", False])
-        self.accept("a", self.set_key, ["left", True])
-        self.accept("a-up", self.set_key, ["left", False])
-        self.accept("d", self.set_key, ["right", True])
-        self.accept("d-up", self.set_key, ["right", False])
+        self.key_map = {
+            "forward": False,
+            "backward": False,
+            "left": False,
+            "right": False,
+            "handbrake": False,
+            "clutch": False,
+            "rmb": False
+        }
 
-        self.accept("space", self.set_key, ["handbrake", True])
-        self.accept("space-up", self.set_key, ["handbrake", False])
+        self._continuous_bindings = {
+            "forward": (KeyboardButton.ascii_key("w"), KeyboardButton.up()),
+            "backward": (KeyboardButton.ascii_key("s"), KeyboardButton.down()),
+            "left": (KeyboardButton.ascii_key("a"), KeyboardButton.left()),
+            "right": (KeyboardButton.ascii_key("d"), KeyboardButton.right()),
+            "handbrake": (KeyboardButton.space(),),
+            "clutch": (
+                KeyboardButton.lshift(),
+                KeyboardButton.rshift(),
+                KeyboardButton.shift(),
+            ),
+        }
+        self._action_bindings = {
+            "shift_up": (KeyboardButton.ascii_key("q"),),
+            "shift_down": (KeyboardButton.ascii_key("e"),),
+            "toggle_engine": (KeyboardButton.ascii_key("l"),),
+            "exit": (KeyboardButton.escape(),),
+        }
+        self._prev_actions = {name: False for name in self._action_bindings}
 
-        self.accept("c", self.set_key, ["clutch", True])
-        self.accept("c-up", self.set_key, ["clutch", False])
+        self.accept("window-event", self._on_window_event)
 
-        self.accept("l", self.toggle_car_engine)
+    def _on_window_event(self, window) -> None:
+        if window != self.win:
+            return
+        if not window.getProperties().getForeground():
+            for key in self.key_map:
+                self.key_map[key] = False
+            self.set_rmb(False)
 
-        self._gear_keys_held = {"up": False, "down": False}
+    def _is_any_button_down(self, buttons: tuple) -> bool:
+        watcher = self.mouseWatcherNode
+        if watcher is None:
+            return False
+        return any(watcher.isButtonDown(btn) for btn in buttons)
 
-        self.accept("q", self._on_shift_up_press)
-        self.accept("q-up", self._on_shift_up_release)
+    def _poll_input(self) -> None:
+        watcher = self.mouseWatcherNode
+        if watcher is None:
+            return
 
-        self.accept("e", self._on_shift_down_press)
-        self.accept("e-up", self._on_shift_down_release)
+        for action, buttons in self._continuous_bindings.items():
+            self.key_map[action] = self._is_any_button_down(buttons)
 
+        rmb_pressed = watcher.isButtonDown(MouseButton.three())
+        if rmb_pressed != self.key_map["rmb"]:
+            self.set_rmb(rmb_pressed)
 
-        self.accept("mouse3", self.set_rmb, [True])
-        self.accept("mouse3-up", self.set_rmb, [False])
+        for action, buttons in self._action_bindings.items():
+            is_down = self._is_any_button_down(buttons)
+            was_down = self._prev_actions[action]
+            self._prev_actions[action] = is_down
 
-        self.accept("escape", sys.exit)
+            if is_down and not was_down:
+                if action == "shift_up":
+                    self._on_shift_up_press()
+                elif action == "shift_down":
+                    self._on_shift_down_press()
+                elif action == "toggle_engine":
+                    self.toggle_car_engine()
+                elif action == "exit":
+                    sys.exit()
 
     def set_rmb(self, value: bool) -> None:
         self.key_map["rmb"] = value
         props = WindowProperties()
         if value:
             props.setCursorHidden(True)
-            props.setMouseMode(WindowProperties.M_relative)
+            if sys.platform == "darwin":
+                props.setMouseMode(WindowProperties.M_confined)
+            else:
+                props.setMouseMode(WindowProperties.M_relative)
             self.player.camera_heading = self.player.model.getH()
             self.player.camera_pitch = 15.0
         else:
             props.setCursorHidden(False)
             props.setMouseMode(WindowProperties.M_absolute)
         self.win.requestProperties(props)
-
     def toggle_car_engine(self) -> None:
         if not self.gameplay_active:
             return
@@ -178,22 +238,14 @@ class GameMechanics(ShowBase):
             self.player.shift_down()
 
     def _on_shift_up_press(self) -> None:
-        if not self.gameplay_active or self._gear_keys_held["up"]:
+        if not self.gameplay_active:
             return
-        self._gear_keys_held["up"] = True
         self.player.shift_up(self.key_map.get("clutch", False))
 
-    def _on_shift_up_release(self) -> None:
-        self._gear_keys_held["up"] = False
-
     def _on_shift_down_press(self) -> None:
-        if not self.gameplay_active or self._gear_keys_held["down"]:
+        if not self.gameplay_active:
             return
-        self._gear_keys_held["down"] = True
         self.player.shift_down(self.key_map.get("clutch", False))
-
-    def _on_shift_down_release(self) -> None:
-        self._gear_keys_held["down"] = False
 
     def set_key(self, key: str, value: bool) -> None:
         self.key_map[key] = value
@@ -250,6 +302,7 @@ class GameMechanics(ShowBase):
         if not self.gameplay_active:
             return task.cont
 
+        self._poll_input()
         dt = self.clock.getDt()
 
         self.player.movement(self.key_map, dt)
