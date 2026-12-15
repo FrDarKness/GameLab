@@ -3,6 +3,7 @@ import sys
 from direct.showbase.ShowBase import ShowBase
 from direct.task.Task import Task
 from panda3d.core import (
+    CardMaker,
     WindowProperties,
     Vec3,
     ClockObject,
@@ -18,7 +19,10 @@ from panda3d.core import (
     CollideMask,
     DirectionalLight,
     AmbientLight,
+    NodePath
 )
+import simplepbr
+import math
 
 from .character import Character
 from .interface import Interface
@@ -29,10 +33,14 @@ from .remote_car import RemoteCar
 class GameMechanics(ShowBase):
     def __init__(self) -> None:
         super().__init__()
+        simplepbr.init()
 
         props = WindowProperties()
         props.setForeground(True)
         self.win.requestProperties(props)
+        self._last_win_size = (0, 0)
+        self.accept("window-event", self._on_window_event)
+        self._on_window_event(self.win)
 
         self.input_diagnostics = os.getenv("GAMELAB_INPUT_DIAGNOSTICS") == "1"
         self._raw_button_throwers = []
@@ -40,8 +48,7 @@ class GameMechanics(ShowBase):
             button_node = button_thrower.node()
             button_node.setKeystrokeEvent("keystroke")
 
-
-            mouse_and_keyboard = button_thrower.getParent().getParent()
+            mouse_and_keyboard = NodePath(button_thrower.getParent().getParent())
             raw_button_thrower = mouse_and_keyboard.attachNewNode(
                 ButtonThrower(f"GameLabRawButtons-{index}")
             )
@@ -80,20 +87,23 @@ class GameMechanics(ShowBase):
 
         self.terrain = Map(self)
         self.player = Character(self, Vec3(0, 0, 10))
+        self.smooth_cam_heading = self.player.model.getH()
         self.gameplay_active = False
 
         self.camera_drift_offset = 0.0
 
-        dlight = DirectionalLight('dlight')
-        dlight.setColor((1, 1, 1, 1))
-        dlnp = self.render.attachNewNode(dlight)
-        dlnp.setHpr(0, -60, 0)
-        self.render.setLight(dlnp)
+        self.render.setShaderAuto()
 
-        alight = AmbientLight('alight')
-        alight.setColor((0.3, 0.3, 0.3, 1))
+        alight = AmbientLight('sky_ambient')
+        alight.setColor((0.45, 0.48, 0.55, 1))
         alnp = self.render.attachNewNode(alight)
         self.render.setLight(alnp)
+
+        dlight = DirectionalLight('sun_light')
+        dlight.setColor((1.1, 1.1, 1.05, 1))
+        dlnp = self.render.attachNewNode(dlight)
+        dlnp.setHpr(35, -25, 0)
+        self.render.setLight(dlnp)
 
         self.c_traveler = CollisionTraverser()
         self.c_queue = CollisionHandlerQueue()
@@ -112,6 +122,25 @@ class GameMechanics(ShowBase):
         self.init_input()
 
         self.interface = Interface(self)
+        self.score = 0
+        self.lap_sector = 0
+        self._was_on_finish = True
+
+        cx = (self.interface._map_min_x + self.interface._map_max_x) * 0.5
+        cy = (self.interface._map_min_y + self.interface._map_max_y) * 0.5
+        rx = (self.interface._map_max_x - self.interface._map_min_x) * 0.35
+        ry = (self.interface._map_max_y - self.interface._map_min_y) * 0.35
+
+        self.sector_points = [
+            (cx - rx, cy),  # Сектор 1
+            (cx, cy + ry),  # Сектор 2
+            (cx + rx, cy),  # Сектор 3
+        ]
+        if cy < -10.0:
+            self.sector_points[1] = (cx, cy - ry)
+
+        self._create_finish_line()
+
         self.remote_cars: dict[str, RemoteCar] = {}
         self._state_send_elapsed = 0.0
         self._state_send_interval = 1.0 / 25.0
@@ -119,6 +148,32 @@ class GameMechanics(ShowBase):
 
         self.taskMgr.add(self.game_loop, "GameLoopTask")
         self.taskMgr.add(self.interface_loop, "InterfaceTask")
+
+    def _on_window_event(self, window) -> None:
+        super().windowEvent(window)
+
+        if window is None or not window.hasSize():
+            return
+
+        width = window.getXSize()
+        height = window.getYSize()
+        if width <= 0 or height <= 0:
+            return
+
+        aspect_ratio = width / float(height)
+
+        if getattr(self, "camLens", None) is not None:
+            self.camLens.setAspectRatio(aspect_ratio)
+        if getattr(self, "cam", None) is not None and self.cam.node() is not None:
+            lens = self.cam.node().getLens()
+            if lens is not None:
+                lens.setAspectRatio(aspect_ratio)
+
+        if getattr(self, "aspect2d", None) is not None:
+            self.aspect2d.setScale(1.0 / aspect_ratio, 1.0, 1.0)
+
+        if hasattr(self, "interface") and self.interface is not None:
+            self.interface.update_layout(aspect_ratio)
 
     def _on_panda_button_down(self, button: str) -> None:
         if self.input_diagnostics:
@@ -166,14 +221,6 @@ class GameMechanics(ShowBase):
         self._prev_actions = {name: False for name in self._action_bindings}
 
         self.accept("window-event", self._on_window_event)
-
-    def _on_window_event(self, window) -> None:
-        if window != self.win:
-            return
-        if not window.getProperties().getForeground():
-            for key in self.key_map:
-                self.key_map[key] = False
-            self.set_rmb(False)
 
     def _is_any_button_down(self, buttons: tuple) -> bool:
         watcher = self.mouseWatcherNode
@@ -223,6 +270,7 @@ class GameMechanics(ShowBase):
             props.setCursorHidden(False)
             props.setMouseMode(WindowProperties.M_absolute)
         self.win.requestProperties(props)
+
     def toggle_car_engine(self) -> None:
         if not self.gameplay_active:
             return
@@ -261,42 +309,82 @@ class GameMechanics(ShowBase):
 
 
     def update_camera(self, dt: float) -> None:
-        import math
-        pos = self.player.get_pos()
+        car_pos = self.player.get_pos()
+        target_heading = self.player.model.getH() + self.player.camera_heading
 
-        cam_dist = 14.0
-        cam_height = 3.5
+        angle_diff = (target_heading - self.smooth_cam_heading + 180.0) % 360.0 - 180.0
+        cam_follow_speed = 7.5
+        self.smooth_cam_heading += angle_diff * min(1.0, cam_follow_speed * dt)
 
-        if self.key_map["rmb"]:
-            heading_rad = math.radians(self.player.camera_heading)
-            pitch_rad = math.radians(self.player.camera_pitch)
+        rad_h = math.radians(self.smooth_cam_heading)
+        rad_p = math.radians(self.player.camera_pitch)
 
-            cam_x = pos.getX() - cam_dist * math.sin(heading_rad) * math.cos(pitch_rad)
-            cam_y = pos.getY() - cam_dist * math.cos(heading_rad) * math.cos(pitch_rad)
-            cam_z = pos.getZ() + cam_dist * math.sin(pitch_rad) + 1.0
-        else:
-            vel = self.player.velocity_vec
-            car_heading = self.player.model.getH()
-
-            target_drift_angle = 0.0
-            if vel.length() > 2.0:
-                vel_heading = math.degrees(math.atan2(-vel.getX(), vel.getY()))
-                drift_error = (vel_heading - car_heading + 180) % 360 - 180
-
-                if abs(drift_error) < 60.0:
-                    target_drift_angle = drift_error * 0.6
-
-            self.camera_drift_offset += (target_drift_angle - self.camera_drift_offset) * 4.0 * dt
-
-            heading_rad = math.radians(car_heading + self.camera_drift_offset)
-
-            cam_x = pos.getX() + cam_dist * math.sin(heading_rad)
-            cam_y = pos.getY() - cam_dist * math.cos(heading_rad)
-            cam_z = pos.getZ() + cam_height
+        dist = 10.0
+        cam_x = car_pos.getX() + dist * math.sin(rad_h) * math.cos(rad_p)
+        cam_y = car_pos.getY() - dist * math.cos(rad_h) * math.cos(rad_p)
+        cam_z = car_pos.getZ() + dist * math.sin(rad_p)
 
         self.camera.setPos(cam_x, cam_y, cam_z)
-        target = Vec3(pos.getX(), pos.getY(), pos.getZ() + 1)
-        self.camera.lookAt(target, Vec3(0, 0, 1))
+        self.camera.lookAt(car_pos.getX(), car_pos.getY(), car_pos.getZ() + 1.5)
+
+    def _create_finish_line(self) -> None:
+        from panda3d.core import CollisionNode, CollisionRay, CollisionHandlerQueue, CollisionTraverser
+
+        finish_z = 0.05
+        temp_trav = CollisionTraverser()
+        temp_queue = CollisionHandlerQueue()
+        temp_ray = CollisionRay(0.0, 0.0, 200.0, 0.0, 0.0, -1.0)
+        ray_node = CollisionNode("finish_ray")
+        ray_node.addSolid(temp_ray)
+        ray_np = self.render.attachNewNode(ray_node)
+        temp_trav.addCollider(ray_np, temp_queue)
+        temp_trav.traverse(self.terrain.map)
+
+        if temp_queue.getNumEntries() > 0:
+            temp_queue.sortEntries()
+            finish_z = temp_queue.getEntry(0).getSurfacePoint(self.render).getZ() + 0.04
+        ray_np.removeNode()
+
+        finish_node = self.render.attachNewNode("finish_line")
+        finish_node.setPos(0.0, 0.0, finish_z)
+
+        rows = 2
+        cols = 14
+        cell_w = 1.1
+        cell_l = 1.1
+        cm = CardMaker("finish_cell")
+
+        for r in range(rows):
+            for c in range(cols):
+                x0 = (r - rows / 2.0) * cell_w
+                y0 = (c - cols / 2.0) * cell_l
+                cm.setFrame(x0, x0 + cell_w, y0, y0 + cell_l)
+                cell = finish_node.attachNewNode(cm.generate())
+                cell.setP(-90)
+                if (r + c) % 2 == 0:
+                    cell.setColor(0.95, 0.95, 0.95, 1.0)
+                else:
+                    cell.setColor(0.08, 0.08, 0.10, 1.0)
+
+
+    def _check_lap_progress(self, pos: Vec3) -> None:
+        px, py = pos.getX(), pos.getY()
+
+        if self.lap_sector < 3:
+            target_x, target_y = self.sector_points[self.lap_sector]
+            sector_radius = max(55.0, (self.interface._map_max_x - self.interface._map_min_x) * 0.28)
+            if math.hypot(px - target_x, py - target_y) <= sector_radius:
+                self.lap_sector += 1
+
+        on_finish = (abs(px) <= 4.0) and (abs(py) <= 10.0)
+        if on_finish and not self._was_on_finish:
+            moving_forward_direction = self.player.velocity_vec.getX() < -0.5
+            if self.lap_sector == 3 and moving_forward_direction:
+                self.score += 100
+                self.lap_sector = 0
+                self.interface.update_score(self.score)
+
+        self._was_on_finish = on_finish
 
     def game_loop(self, task: Task) -> int:
         if not self.gameplay_active:
@@ -305,6 +393,10 @@ class GameMechanics(ShowBase):
         self._poll_input()
         dt = self.clock.getDt()
 
+        pos = self.player.get_pos()
+        self.player.is_off_track = not self.interface.is_on_track(pos.getX(), pos.getY())
+        self._check_lap_progress(pos)
+
         self.player.movement(self.key_map, dt)
         self.player.mouse_look(self.key_map, dt)
         self.ground_collision()
@@ -312,7 +404,16 @@ class GameMechanics(ShowBase):
         self._update_remote_cars(dt)
         self._send_local_car_state(dt)
 
+        pos = self.player.get_pos()
         self.interface.update_speedometer(self.player.speed, self.player.gear, self.key_map["clutch"])
+        self.interface.update_engine(self.player.engine_on)
+        self.interface.update_engine_temp(self.player.overheat_level, self.player.is_overheated)
+        self.interface.update_minimap(
+            pos.getX(),
+            pos.getY(),
+            self.player.model.getH(),
+            self.remote_cars,
+        )
 
         return task.cont
 
