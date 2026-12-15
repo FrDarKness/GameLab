@@ -1,5 +1,6 @@
 import os
 import sys
+import math
 from direct.showbase.ShowBase import ShowBase
 from direct.task.Task import Task
 from panda3d.core import (
@@ -305,9 +306,13 @@ class GameMechanics(ShowBase):
         self._poll_input()
         dt = self.clock.getDt()
 
-        self.player.movement(self.key_map, dt)
+        # Multiplayer motion is simulated by the server; Character remains the
+        # single-player physics implementation and receives server snapshots below.
+        if not self.interface.room_ready:
+            self.player.movement(self.key_map, dt)
         self.player.mouse_look(self.key_map, dt)
-        self.ground_collision()
+        if not self.interface.room_ready:
+            self.ground_collision()
         self.update_camera(dt)
         self._update_remote_cars(dt)
         self._send_local_car_state(dt)
@@ -345,6 +350,17 @@ class GameMechanics(ShowBase):
                 state = event.get("state")
                 if not isinstance(player_id, str) or not isinstance(state, dict):
                     continue
+                if player_id == self.interface.player_id:
+                    # Reconcile the local visual to the authoritative server result.
+                    self.player.model.setPos(state["x"], state["y"], state["z"])
+                    self.player.model.setH(state["heading"])
+                    self.player.speed = state["speed"]
+                    heading = math.radians(state["heading"])
+                    self.player.velocity_vec = Vec3(
+                        -math.sin(heading) * state["speed"],
+                        math.cos(heading) * state["speed"], 0,
+                    )
+                    continue
                 remote_car = self.remote_cars.get(player_id)
                 if remote_car is None:
                     try:
@@ -374,14 +390,12 @@ class GameMechanics(ShowBase):
             return
         self._state_send_elapsed %= self._state_send_interval
 
-        position = self.player.model.getPos(self.render)
-        self.interface.send_car_state({
-            "x": float(position.getX()),
-            "y": float(position.getY()),
-            "z": float(position.getZ()),
-            "heading": float(self.player.model.getH(self.render)),
-            "speed": float(self.player.speed),
-        })
+        # Controls are sampled at 25 Hz; no client-supplied position is accepted.
+        controls = {name: bool(self.key_map.get(name, False)) for name in (
+            "forward", "backward", "left", "right", "handbrake", "clutch"
+        )}
+        controls.update(gear=self.player.gear, engine_on=self.player.engine_on)
+        self.interface.send_car_controls(controls)
 
     def _remove_remote_car(self, player_id: str) -> None:
         remote_car = self.remote_cars.pop(player_id, None)

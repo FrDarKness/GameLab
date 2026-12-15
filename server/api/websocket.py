@@ -1,6 +1,6 @@
 import asyncio
 import logging
-import math
+import time
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -32,26 +32,17 @@ async def _send_error(websocket: WebSocket, code: str, detail: str) -> None:
     await _send(websocket, {"type": "ERROR", "code": code, "detail": detail})
 
 
-def _validated_car_state(raw_state: Any) -> dict[str, float] | None:
-    fields = ("x", "y", "z", "heading", "speed")
-    if not isinstance(raw_state, dict):
+def _validated_controls(raw_controls: Any) -> dict[str, Any] | None:
+    # Ignore client coordinates entirely; only bounded control flags reach simulation.
+    fields = ("forward", "backward", "left", "right", "handbrake", "clutch", "engine_on", "starter_jerk")
+    if not isinstance(raw_controls, dict) or any(
+        field in raw_controls and not isinstance(raw_controls[field], bool) for field in fields
+    ):
         return None
-
-    state: dict[str, float] = {}
-    for field in fields:
-        value = raw_state.get(field)
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return None
-        try:
-            numeric_value = float(value)
-        except (OverflowError, ValueError):
-            return None
-        if not math.isfinite(numeric_value):
-            return None
-        if abs(numeric_value) > 1_000_000:
-            return None
-        state[field] = numeric_value
-    return state
+    gear = raw_controls.get("gear")
+    if isinstance(gear, bool) or not isinstance(gear, int) or gear not in range(-1, 7):
+        return None
+    return {field: raw_controls.get(field, False) for field in fields} | {"gear": gear}
 
 
 @router.websocket("/ws/rooms")
@@ -159,19 +150,24 @@ async def _receive_room_messages(
             continue
 
         action = message.get("action")
-        if action == "CAR_STATE":
-            state = _validated_car_state(message.get("state"))
-            if state is None:
+        if action == "CAR_CONTROLS":
+            controls = _validated_controls(message.get("controls"))
+            if controls is None:
                 await _send_error(
                     websocket,
-                    "INVALID_CAR_STATE",
-                    "CAR_STATE requires finite numeric x, y, z, heading, and speed values",
+                    "INVALID_CAR_CONTROLS",
+                    "CAR_CONTROLS requires boolean controls and gear from -1 to 6",
                 )
                 continue
-
-            recipients = await room_manager.get_other_players(room_id, player_id)
-            if recipients:
-                await _broadcast(recipients, {
+            room = await room_manager.get_room(room_id)
+            if room is None or player_id not in room.cars:
+                continue
+            now = time.monotonic()
+            dt = now - room.car_tick_times.get(player_id, now)
+            room.car_tick_times[player_id] = now
+            state = room.cars[player_id].update(controls, dt)
+            # Broadcast authoritative snapshots to both the driver and opponent.
+            await _broadcast(list(room.players.items()), {
                     "type": "CAR_STATE",
                     "player_id": player_id,
                     "state": state,

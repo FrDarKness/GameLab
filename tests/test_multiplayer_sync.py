@@ -12,6 +12,7 @@ from panda3d.core import NodePath, PandaNode
 from client.game.remote_car import RemoteCar
 from client.network import NetworkClient
 from server.main import app
+from server.game.car_simulator import CarSimulator
 
 
 class RemoteCarInterpolationTest(unittest.TestCase):
@@ -106,18 +107,19 @@ class WebSocketCarStateRelayTest(unittest.TestCase):
             joined_host = self._wait_for(host, "PLAYER_JOINED")
             self.assertEqual(joined_host["player_id"], joined["player_id"])
 
-            state = {"x": 12.5, "y": -3.0, "z": 1.2, "heading": 45.0, "speed": 8.5}
-            self.assertTrue(host.send_message({"action": "CAR_STATE", "state": state}))
+            controls = {"forward": True, "backward": False, "left": False,
+                        "right": False, "handbrake": False, "clutch": False,
+                        "gear": 1, "engine_on": True}
+            self.assertTrue(host.send_message({"action": "CAR_CONTROLS", "controls": controls}))
             relayed = self._wait_for(guest, "CAR_STATE")
             self.assertEqual(relayed["player_id"], created["player_id"])
-            self.assertEqual(relayed["state"], state)
-
+            self.assertGreaterEqual(relayed["state"]["speed"], 0.0)
             self.assertTrue(host.send_message({
-                "action": "CAR_STATE",
-                "state": {"x": "invalid", "y": 0, "z": 0, "heading": 0, "speed": 0},
+                "action": "CAR_CONTROLS",
+                "controls": {"gear": 99},
             }))
             error = self._wait_for(host, "ERROR")
-            self.assertEqual(error["code"], "INVALID_CAR_STATE")
+            self.assertEqual(error["code"], "INVALID_CAR_CONTROLS")
 
             guest.disconnect(timeout=3.0)
             left = self._wait_for(host, "PLAYER_LEFT")
@@ -125,6 +127,17 @@ class WebSocketCarStateRelayTest(unittest.TestCase):
         finally:
             host.disconnect(timeout=3.0)
             guest.disconnect(timeout=3.0)
+
+
+class CarSimulatorTest(unittest.TestCase):
+    def test_server_integrates_motion_from_controls(self) -> None:
+        car = CarSimulator()
+        controls = {"gear": 1, "engine_on": True, "forward": True}
+        first = car.update(controls, 0.05)
+        second = car.update(controls, 0.05)
+        self.assertGreater(second["speed"], first["speed"])
+        self.assertGreater(second["y"], first["y"])
+        self.assertAlmostEqual(second["x"], 0.0)
 
 
 if __name__ == "__main__":

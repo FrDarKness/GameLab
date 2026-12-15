@@ -269,10 +269,11 @@ class Interface:
             except Empty:
                 return events
 
-    def send_car_state(self, state: dict[str, float]) -> bool:
+    def send_car_controls(self, controls: dict[str, Any]) -> bool:
+        # Send input only; the server computes and returns authoritative coordinates.
         if not self.room_ready or self.network is None:
             return False
-        return self.network.send_message({"action": "CAR_STATE", "state": state})
+        return self.network.send_message({"action": "CAR_CONTROLS", "controls": controls})
 
     def create_room(self) -> None:
         self._connect_for_room({"action": "CREATE"}, "Creating room…")
