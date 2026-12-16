@@ -5,8 +5,15 @@ from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from server.game.room import RoomState
-from server.game.room_manager import RoomFullError, RoomManager, RoomNotFoundError
+from server.game.room import Room, RoomState
+from server.game.room_manager import (
+    RoomFullError,
+    RoomManager,
+    RoomNotFoundError,
+    SameAccountError,
+)
+from server.database.results import persist_completed_race
+from server.security.tokens import InvalidTokenError, decode_access_token
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -14,6 +21,7 @@ room_manager = RoomManager()
 
 
 async def _send(websocket: WebSocket, message: dict[str, Any]) -> bool:
+    """Send one event and report a closed peer without aborting broadcasts."""
     try:
         await websocket.send_json(message)
         return True
@@ -25,6 +33,7 @@ async def _send(websocket: WebSocket, message: dict[str, Any]) -> bool:
 async def _broadcast(
     recipients: list[tuple[str, WebSocket]], message: dict[str, Any]
 ) -> None:
+    """Send the same room event concurrently so one slow player cannot delay others."""
     await asyncio.gather(*(_send(websocket, message) for _, websocket in recipients))
 
 
@@ -32,7 +41,28 @@ async def _send_error(websocket: WebSocket, code: str, detail: str) -> None:
     await _send(websocket, {"type": "ERROR", "code": code, "detail": detail})
 
 
+async def _run_race_countdown(room_id: str, room: Room) -> None:
+    """Run the shared server countdown, cancelling implicitly if the room changes."""
+    # The countdown clock belongs to the server and stops if either player leaves.
+    for seconds in (2, 1):
+        await asyncio.sleep(1.0)
+        current = await room_manager.get_room(room_id)
+        if current is not room or room.race_session.phase.value != "COUNTDOWN":
+            return
+        await _broadcast(list(room.players.items()), {
+            "type": "COUNTDOWN", "seconds": seconds,
+        })
+    await asyncio.sleep(1.0)
+    current = await room_manager.get_room(room_id)
+    if current is not room or not room.start_race():
+        return
+    await _broadcast(list(room.players.items()), {
+        "type": "RACE_STARTED", "state": room.state.value,
+    })
+
+
 def _validated_controls(raw_controls: Any) -> dict[str, Any] | None:
+    """Allow only bounded control fields; client coordinates never enter simulation."""
     # Ignore client coordinates entirely; only bounded control flags reach simulation.
     fields = ("forward", "backward", "left", "right", "handbrake", "clutch", "engine_on", "starter_jerk")
     if not isinstance(raw_controls, dict) or any(
@@ -47,6 +77,18 @@ def _validated_controls(raw_controls: Any) -> dict[str, Any] | None:
 
 @router.websocket("/ws/rooms")
 async def room_websocket(websocket: WebSocket) -> None:
+    """Authenticate a socket, join one room, relay events, and clean up on exit."""
+    # Authenticate the handshake before accepting any room command or client ID.
+    authorization = websocket.headers.get("authorization", "")
+    scheme, separator, token = authorization.partition(" ")
+    if not separator or scheme.lower() != "bearer":
+        await websocket.close(code=1008, reason="Bearer token required")
+        return
+    try:
+        account_id = decode_access_token(token.strip())
+    except InvalidTokenError:
+        await websocket.close(code=1008, reason="Invalid or expired access token")
+        return
     await websocket.accept()
     room_id: str | None = None
     player_id: str | None = None
@@ -66,7 +108,7 @@ async def room_websocket(websocket: WebSocket) -> None:
 
         action = first_message.get("action")
         if action == "CREATE":
-            room, player_id = await room_manager.create_room(websocket)
+            room, player_id = await room_manager.create_room(websocket, account_id)
             room_id = room.room_id
             await _send(websocket, {
                 "type": "ROOM_CREATED",
@@ -82,13 +124,19 @@ async def room_websocket(websocket: WebSocket) -> None:
                 await websocket.close(code=1008)
                 return
             try:
-                room, player_id, recipients = await room_manager.join_room(requested_id, websocket)
+                room, player_id, recipients = await room_manager.join_room(
+                    requested_id, websocket, account_id
+                )
             except RoomNotFoundError:
                 await _send_error(websocket, "ROOM_NOT_FOUND", "Room does not exist")
                 await websocket.close(code=1008)
                 return
             except RoomFullError:
                 await _send_error(websocket, "ROOM_FULL", "Room already has two players")
+                await websocket.close(code=1008)
+                return
+            except SameAccountError:
+                await _send_error(websocket, "DUPLICATE_ACCOUNT", "A player cannot join the same room twice")
                 await websocket.close(code=1008)
                 return
 
@@ -127,6 +175,16 @@ async def room_websocket(websocket: WebSocket) -> None:
         if room_id is not None and player_id is not None:
             room, recipients = await room_manager.disconnect(room_id, player_id)
             if room is not None:
+                result = room.race_session.result
+                if result and result.get("reason") == "opponent_disconnected":
+                    room.state = RoomState.FINISHED
+                    await _broadcast(recipients, {
+                        "type": "RACE_FINISHED", **result,
+                    })
+                elif result and result.get("reason") == "player_disconnected":
+                    await _broadcast(recipients, {
+                        "type": "RACE_ABORTED", **result,
+                    })
                 await _broadcast(recipients, {
                     "type": "PLAYER_LEFT",
                     "room_id": room_id,
@@ -139,6 +197,7 @@ async def room_websocket(websocket: WebSocket) -> None:
 async def _receive_room_messages(
     websocket: WebSocket, room_id: str, player_id: str
 ) -> None:
+    """Validate player actions and update authoritative room/race state."""
     while True:
         try:
             message = await websocket.receive_json()
@@ -162,6 +221,8 @@ async def _receive_room_messages(
             room = await room_manager.get_room(room_id)
             if room is None or player_id not in room.cars:
                 continue
+            if room.state is not RoomState.RACING:
+                continue
             now = time.monotonic()
             dt = now - room.car_tick_times.get(player_id, now)
             room.car_tick_times[player_id] = now
@@ -172,17 +233,48 @@ async def _receive_room_messages(
                     "player_id": player_id,
                     "state": state,
                 })
-        elif action == "START_RACE":
-            changed, room, recipients = await room_manager.start_race(room_id)
-            if not changed or room is None:
-                await _send_error(websocket, "INVALID_STATE", "Race can start only when room is READY")
+            race_event = room.race_session.update_position(
+                player_id, room.cars[player_id].x, room.cars[player_id].y
+            )
+            if race_event is not None:
+                event_type = race_event.pop("type")
+                if event_type == "RACE_FINISHED":
+                    room.state = RoomState.FINISHED
+                    if race_event.get("reason") == "completed":
+                        account_order = list(room.players)
+                        winner_account = room.account_ids.get(race_event.get("winner_id"))
+                        try:
+                            saved = await persist_completed_race(
+                                result=race_event,
+                                player_one_id=room.account_ids[account_order[0]],
+                                player_two_id=room.account_ids[account_order[1]],
+                                winner_id=winner_account,
+                            )
+                        except Exception:
+                            logger.exception("Could not persist completed race %s", race_event.get("match_id"))
+                            saved = False
+                        race_event["result_saved"] = saved
+                await _broadcast(list(room.players.items()), {
+                    "type": event_type, "player_id": player_id, **race_event,
+                })
+        elif action == "READY":
+            room = await room_manager.get_room(room_id)
+            if room is None:
+                await _send_error(websocket, "INVALID_STATE", "Room no longer exists")
                 continue
-            await _broadcast(recipients, {"type": "RACE_STARTED", "state": room.state.value})
-        elif action == "FINISH_RACE":
-            changed, room, recipients = await room_manager.finish_race(room_id)
-            if not changed or room is None:
-                await _send_error(websocket, "INVALID_STATE", "Race can finish only when room is RACING")
+            all_ready = room.race_session.mark_ready(player_id)
+            if all_ready is None:
+                await _send_error(websocket, "INVALID_STATE", "Player is not eligible to ready")
                 continue
-            await _broadcast(recipients, {"type": "RACE_FINISHED", "state": room.state.value})
+            recipients = list(room.players.items())
+            ready_count = len(room.race_session.ready_players)
+            await _broadcast(recipients, {
+                "type": "PLAYER_READY", "player_id": player_id,
+                "ready_count": ready_count, "required": Room.MAX_PLAYERS,
+            })
+            if all_ready and room.race_session.begin_countdown():
+                room.state = RoomState.COUNTDOWN
+                await _broadcast(recipients, {"type": "COUNTDOWN", "seconds": 3})
+                asyncio.create_task(_run_race_countdown(room_id, room))
         else:
             await _send_error(websocket, "INVALID_ACTION", "Unknown room action")

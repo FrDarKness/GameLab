@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 # noinspection PyArgumentList
 class Interface:
+    """Build game menus and convert user actions into game-thread events."""
 
     _ROOM_DIGITS = frozenset("0123456789")
 
@@ -23,6 +24,9 @@ class Interface:
         self.room_id: str | None = None
         self.player_id: str | None = None
         self.room_ready = False
+        self.race_started = False
+        self.race_ready_sent = False
+        self.race_over = False
         self._action_pending: str | None = None
         self._first_message: dict[str, str] = {}
         self._game_events: Queue[dict[str, Any]] = Queue()
@@ -32,6 +36,8 @@ class Interface:
         self._last_room_cursor = 0
         self._closed = False
         self._endpoint = os.getenv("GAMELAB_WS_URL", "ws://127.0.0.1:8000/ws/rooms")
+        # Obtain this bearer token from POST /api/auth/login before joining a room.
+        self._access_token = os.getenv("GAMELAB_ACCESS_TOKEN")
 
         self.frame = DirectFrame(
             parent=game.aspect2d,
@@ -117,8 +123,20 @@ class Interface:
             command=self.leave_room,
             pos=(0.82, 0, 0.9),
         )
+        # Players explicitly ready up before the server starts its countdown.
+        self.race_ready_button = DirectButton(
+            parent=game.aspect2d,
+            text="READY TO RACE",
+            text_scale=0.038,
+            text_fg=(1, 1, 1, 1),
+            frameColor=(0.12, 0.42, 0.2, 0.95),
+            frameSize=(-0.42, 0.42, -0.07, 0.07),
+            command=self.send_ready,
+            pos=(0.0, 0, 0.9),
+        )
         self.race_status.hide()
         self.race_leave_button.hide()
+        self.race_ready_button.hide()
 
         self.engine_button = DirectButton(
             parent=game.aspect2d,
@@ -169,6 +187,7 @@ class Interface:
         )
 
     def update_engine(self, is_on: bool) -> None:
+        """Reflect the current local or authoritative engine state in the HUD."""
         if is_on:
             self.engine_button["text"] = "ENGINE: ON [L]"
             self.engine_button["frameColor"] = (0.14, 0.52, 0.24, 0.95)
@@ -177,6 +196,7 @@ class Interface:
             self.engine_button["frameColor"] = (0.55, 0.16, 0.16, 0.95)
 
     def update_speedometer(self, speed: float, gear: int = 1, clutch: bool = False) -> None:
+        """Update the dial and gear display from the latest car snapshot."""
         kmh = int(abs(speed) * 1.5)
         if gear == -1:
             gear_text = "R"
@@ -211,6 +231,7 @@ class Interface:
         self._show_main_menu()
 
     def show_multiplayer(self) -> None:
+        """Show room creation and joining controls without starting a socket yet."""
         self.title["text"] = "MULTIPLAYER"
         self.status["text"] = "Create or join a room"
         self.room_label["text"] = ""
@@ -229,7 +250,11 @@ class Interface:
             )
 
     def start_single_player(self) -> None:
+        """Enter local gameplay while leaving room and server-race state inactive."""
         self.room_ready = False
+        self.race_started = False
+        self.race_ready_sent = False
+        self.race_over = False
         self.game.gameplay_active = True
         self.game.render.show()
         self.frame.hide()
@@ -240,9 +265,10 @@ class Interface:
         self.game.gameplay_active = True
         self.game.render.show()
         self.frame.hide()
-        self.race_status["text"] = f"READY  |  ROOM {self.room_id or ''}"
+        self.race_status["text"] = f"READY 0/2  |  ROOM {self.room_id or ''}"
         self.race_status.show()
         self.race_leave_button.show()
+        self.race_ready_button.show()
         self.speedometer.show()
         self.engine_button.show()
 
@@ -251,6 +277,7 @@ class Interface:
         self.game.render.hide()
         self.race_status.hide()
         self.race_leave_button.hide()
+        self.race_ready_button.hide()
         self.engine_button.hide()
         self.speedometer.hide()
         self.frame.show()
@@ -262,6 +289,7 @@ class Interface:
         self._game_events.put({"type": event_type, **payload})
 
     def drain_game_events(self) -> list[dict[str, Any]]:
+        """Return pending events for the scene loop, which owns Panda3D nodes."""
         events: list[dict[str, Any]] = []
         while True:
             try:
@@ -270,15 +298,27 @@ class Interface:
                 return events
 
     def send_car_controls(self, controls: dict[str, Any]) -> bool:
+        """Send input intent only; the server computes multiplayer coordinates."""
         # Send input only; the server computes and returns authoritative coordinates.
         if not self.room_ready or self.network is None:
             return False
         return self.network.send_message({"action": "CAR_CONTROLS", "controls": controls})
 
+    def send_ready(self) -> None:
+        """Mark this player ready so the server can start its shared countdown."""
+        if self.race_ready_sent or self.network is None or not self.room_ready:
+            return
+        if self.network.send_message({"action": "READY"}):
+            self.race_ready_sent = True
+            self.race_ready_button["text"] = "READY ✓"
+            self.race_ready_button["frameColor"] = (0.14, 0.52, 0.24, 0.95)
+
     def create_room(self) -> None:
+        """Request a new room; connection and first send continue asynchronously."""
         self._connect_for_room({"action": "CREATE"}, "Creating room…")
 
     def join_room(self) -> None:
+        """Validate the five-digit room code before opening a WebSocket connection."""
         room_id = self.room_entry.get().strip()
         if not re.fullmatch(r"[0-9]{5}", room_id):
             self.status["text"] = "Room number must contain exactly five digits"
@@ -348,6 +388,7 @@ class Interface:
 
     @staticmethod
     def _validated_car_state(raw_state: Any) -> dict[str, float] | None:
+        """Reject non-finite or out-of-range snapshots before game-loop delivery."""
         fields = ("x", "y", "z", "heading", "speed")
         if not isinstance(raw_state, dict):
             return None
@@ -366,6 +407,7 @@ class Interface:
         return state
 
     def queue_raw_room_key(self, button: str) -> None:
+        """Defer native key input so DirectEntry is edited on the UI thread."""
         if not self.room_entry.guiItem.getFocus():
             return
         if button not in self._ROOM_DIGITS and button not in {"backspace", "delete"}:
@@ -419,17 +461,24 @@ class Interface:
         self._last_room_cursor = self.room_entry.getCursorPosition()
 
     def _connect_for_room(self, request: dict[str, str], status: str) -> None:
+        """Start the socket worker and let later queued events complete room setup."""
+        if not self._access_token:
+            self.status["text"] = "Log in through /api/auth/login and set GAMELAB_ACCESS_TOKEN"
+            return
         if self.network is not None:
             if self.network.state.status not in (ConnectionStatus.STOPPED, ConnectionStatus.DISCONNECTED):
                 self.status["text"] = "A room connection is already active"
                 return
             self.network.disconnect(timeout=0)
-        self.network = NetworkClient(self._endpoint)
+        self.network = NetworkClient(self._endpoint, auth_token=self._access_token)
         self._action_pending = request["action"]
         self._first_message = request
         self.room_id = request.get("room_id")
         self.player_id = None
         self.room_ready = False
+        self.race_started = False
+        self.race_ready_sent = False
+        self.race_over = False
         self.status["text"] = status
         self._show_lobby()
         self.network.connect()
@@ -452,8 +501,12 @@ class Interface:
         self._set_visible(self.leave_button, True)
 
     def leave_room(self) -> None:
+        """Leave the server room and clear local race UI and opponent state."""
         self._publish_game_event("ROOM_LEFT")
         self.room_ready = False
+        self.race_started = False
+        self.race_ready_sent = False
+        self.race_over = False
         if self.network is not None:
             self.network.disconnect(timeout=0)
             self.network = None
@@ -462,6 +515,7 @@ class Interface:
         self.player_id = None
         self.race_status.hide()
         self.race_leave_button.hide()
+        self.race_ready_button.hide()
         self.frame.show()
         self._show_main_menu()
         self.game.gameplay_active = False
@@ -470,6 +524,7 @@ class Interface:
         self.speedometer.hide()
 
     def update(self) -> None:
+        """Refresh widgets from queued events without waiting for network operations."""
         self._flush_raw_room_keys()
         self._remember_room_entry()
         if self.network is None:
@@ -509,6 +564,11 @@ class Interface:
                 self.player_id = player_id
                 self.room_ready = message.get("state") == "READY"
                 if self.room_ready:
+                    self.race_started = False
+                    self.race_ready_sent = False
+                    self.race_over = False
+                    self.race_ready_button["text"] = "READY TO RACE"
+                    self.race_ready_button["frameColor"] = (0.12, 0.42, 0.2, 0.95)
                     for other_id in other_player_ids:
                         self._publish_game_event("PLAYER_JOINED", player_id=other_id)
                     self._enter_race_view()
@@ -518,6 +578,11 @@ class Interface:
                     continue
                 self.room_id = str(message.get("room_id", self.room_id or ""))
                 self.room_ready = message.get("state") == "READY"
+                self.race_started = False
+                self.race_ready_sent = False
+                self.race_over = False
+                self.race_ready_button["text"] = "READY TO RACE"
+                self.race_ready_button["frameColor"] = (0.12, 0.42, 0.2, 0.95)
                 self.status["text"] = "READY — second player connected"
                 self.room_label["text"] = f"ROOM {self.room_id}"
                 if self.room_ready:
@@ -528,16 +593,58 @@ class Interface:
                 if isinstance(left_player_id, str) and left_player_id != self.player_id:
                     self._publish_game_event("PLAYER_LEFT", player_id=left_player_id)
                 self.room_ready = False
-                self._return_to_room_lobby("Waiting for second player…")
+                if not self.race_over:
+                    self._return_to_room_lobby("Waiting for second player…")
             elif event_type == "CAR_STATE":
                 player_id = message.get("player_id")
                 state = self._validated_car_state(message.get("state"))
-                if not isinstance(player_id, str) or player_id == self.player_id or state is None:
+                if not isinstance(player_id, str) or state is None:
                     logger.warning("Ignoring malformed CAR_STATE message: %r", message)
                     continue
                 self._publish_game_event(
                     "CAR_STATE", player_id=player_id, state=state
                 )
+            elif event_type == "PLAYER_READY":
+                if message.get("player_id") == self.player_id:
+                    self.race_ready_sent = True
+                self.race_status["text"] = (
+                    f"READY {message.get('ready_count', 0)}/2  |  ROOM {self.room_id or ''}"
+                )
+            elif event_type == "COUNTDOWN":
+                self.race_status["text"] = f"STARTING IN {message.get('seconds', '?')}"
+            elif event_type == "RACE_STARTED":
+                self.race_started = True
+                self.race_status["text"] = "GO!  |  LAP 0/3"
+                self.race_ready_button.hide()
+            elif event_type in {"CHECKPOINT", "LAP_STARTED", "LAP_COMPLETED"}:
+                player_id = message.get("player_id")
+                lap = message.get("lap", 0)
+                if player_id == self.player_id:
+                    if event_type == "CHECKPOINT":
+                        self.race_status["text"] = f"{message.get('checkpoint')}  |  LAP {lap}/3"
+                    else:
+                        self.race_status["text"] = f"LAP {lap}/3  |  {message.get('next_checkpoint', '')}"
+            elif event_type in {"RACE_FINISHED", "RACE_ABORTED"}:
+                winner_id = message.get("winner_id")
+                if event_type == "RACE_ABORTED":
+                    self.race_started = False
+                    self.room_ready = False
+                    self.race_over = False
+                    self._return_to_room_lobby("Race cancelled: player disconnected")
+                    continue
+                elif message.get("reason") == "opponent_disconnected" and winner_id == self.player_id:
+                    result_text = "YOU WIN — OPPONENT DISCONNECTED"
+                elif winner_id == self.player_id:
+                    result_text = "YOU WIN!  |  3 LAPS COMPLETE"
+                elif isinstance(winner_id, str):
+                    result_text = "YOU LOSE  |  OPPONENT FINISHED"
+                else:
+                    result_text = "RACE FINISHED"
+                self.race_started = False
+                self.room_ready = False
+                self.race_over = True
+                self.race_status["text"] = result_text
+                self.race_ready_button.hide()
             elif event_type == "ERROR":
                 self.status["text"] = str(message.get("detail", "Room request failed"))
                 self._action_pending = None
@@ -558,6 +665,7 @@ class Interface:
         self.room_label["text"] = f"ROOM {self.room_id}"
 
     def destroy(self) -> None:
+        """Stop networking and destroy DirectGUI elements during app shutdown."""
         if self._closed:
             return
         self._closed = True

@@ -9,10 +9,13 @@ from typing import Any
 
 @dataclass
 class CarSimulator:
+    """Integrate one car's authoritative state from validated player controls."""
+
     # Keep these tuning values aligned with Character; the server owns race motion.
     x: float = 0.0
     y: float = 0.0
-    z: float = 10.0
+    # The imported colleague track is raised to world Z=1 by its GLB transform.
+    z: float = 1.0
     heading: float = 0.0
     speed: float = 0.0
     velocity_x: float = 0.0
@@ -28,7 +31,7 @@ class CarSimulator:
     }
 
     def update(self, controls: dict[str, Any], dt: float) -> dict[str, float]:
-        """Advance authoritative motion from validated controls and bounded time."""
+        """Advance authoritative motion, clamping large frame gaps to limit jumps."""
         dt = min(max(dt, 0.0), 0.1)
         gear = controls.get("gear", self.gear)
         if isinstance(gear, int) and not isinstance(gear, bool) and gear in self.GEAR_SPECS:

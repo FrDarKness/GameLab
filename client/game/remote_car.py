@@ -6,6 +6,7 @@ from panda3d.core import NodePath, Vec3
 
 
 class RemoteCar:
+    """Render one opponent and smooth its latest server snapshot on the game thread."""
 
     def __init__(self, game: Any, player_id: str, *, smoothing_rate: float = 10.0) -> None:
         self.game = game
@@ -30,11 +31,13 @@ class RemoteCar:
     def set_target_state(
         self, x: float, y: float, z: float, heading: float, speed: float
     ) -> None:
+        """Store a snapshot as interpolation targets; this method does no scene work."""
         self._target_position = Vec3(x, y, z)
         self._target_heading = heading
         self._target_speed = speed
 
     def update(self, dt: float) -> None:
+        """Move the model toward its target with frame-rate independent easing."""
         if dt <= 0:
             return
 
@@ -51,5 +54,6 @@ class RemoteCar:
         self.speed += (self._target_speed - self.speed) * alpha
 
     def destroy(self) -> None:
+        """Remove the Panda node when the opponent leaves or the room closes."""
         if not self.node.isEmpty():
             self.node.removeNode()

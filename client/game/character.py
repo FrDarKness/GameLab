@@ -3,6 +3,8 @@ import sys
 
 
 class Character:
+    """Local car controls and physics used outside server-authoritative races."""
+
     def __init__(self, base, pos=Vec3(0, 0, 0)):
         self.base = base
 
@@ -49,6 +51,7 @@ class Character:
             sys.exit(1)
 
     def mouse_look(self, key_map: dict[str, bool], dt: float) -> None:
+        """Rotate the chase camera from relative mouse movement while RMB is held."""
         if not key_map["rmb"]:
             return
 
@@ -66,6 +69,7 @@ class Character:
         self.camera_pitch = max(5.0, min(60.0, self.camera_pitch))
 
     def shift_up(self, clutch_pressed: bool = False) -> bool:
+        """Shift at most to sixth gear; changing gear requires the clutch."""
         if not clutch_pressed:
             return False
         if self.gear < 6:
@@ -74,6 +78,7 @@ class Character:
         return False
 
     def shift_down(self, clutch_pressed: bool = False) -> bool:
+        """Shift down to reverse at most; changing gear requires the clutch."""
         if not clutch_pressed:
             return False
         if self.gear > -1:
@@ -82,6 +87,7 @@ class Character:
         return False
 
     def toggle_engine(self) -> tuple[bool, bool]:
+        """Toggle the engine or report that a non-neutral start needs a jerk."""
         now = self.base.clock.getFrameTime()
         if now - self._last_engine_toggle_time < 0.25:
             return self.engine_on, False
@@ -99,6 +105,7 @@ class Character:
         return False, True
 
     def movement(self, key_map: dict[str, bool], dt: float) -> None:
+        """Advance local speed, steering, drift velocity, and model position for one frame."""
         gear_limit, accel_mult = self.gear_specs[self.gear]
 
         if not self.engine_on and self._starter_jerk_timer > 0:
@@ -163,4 +170,5 @@ class Character:
         self.model.setPos(self.model.getPos() + self.velocity_vec * dt)
 
     def get_pos(self) -> Vec3:
+        """Return the car root position in the scene's local render coordinates."""
         return self.model.getPos()

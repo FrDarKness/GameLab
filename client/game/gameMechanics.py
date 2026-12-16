@@ -28,6 +28,8 @@ from .remote_car import RemoteCar
 
 
 class GameMechanics(ShowBase):
+    """Own the Panda3D scene, frame tasks, input, and main-thread scene updates."""
+
     def __init__(self) -> None:
         super().__init__()
 
@@ -132,10 +134,12 @@ class GameMechanics(ShowBase):
         print(f"[input-debug] Panda raw keystroke: {character!r}")
 
     def init_camera(self) -> None:
+        """Disable Panda's default mouse camera and parent the chase camera to render."""
         self.disableMouse()
         self.camera.reparentTo(self.render)
 
     def init_input(self) -> None:
+        """Bind continuous controls separately from edge-triggered actions."""
         self.key_map = {
             "forward": False,
             "backward": False,
@@ -210,6 +214,7 @@ class GameMechanics(ShowBase):
                     sys.exit()
 
     def set_rmb(self, value: bool) -> None:
+        """Switch between captured relative mouse look and the normal cursor mode."""
         self.key_map["rmb"] = value
         props = WindowProperties()
         if value:
@@ -252,6 +257,7 @@ class GameMechanics(ShowBase):
         self.key_map[key] = value
 
     def ground_collision(self) -> None:
+        """Snap the local car to the nearest surface found by its downward ray."""
         self.c_traveler.traverse(self.render)
 
         if self.c_queue.getNumEntries() > 0:
@@ -262,6 +268,7 @@ class GameMechanics(ShowBase):
 
 
     def update_camera(self, dt: float) -> None:
+        """Position the chase camera behind the car, with a damped drift offset."""
         import math
         pos = self.player.get_pos()
 
@@ -300,6 +307,7 @@ class GameMechanics(ShowBase):
         self.camera.lookAt(target, Vec3(0, 0, 1))
 
     def game_loop(self, task: Task) -> int:
+        """Poll controls and update physics and visuals once per Panda3D frame."""
         if not self.gameplay_active:
             return task.cont
 
@@ -308,10 +316,10 @@ class GameMechanics(ShowBase):
 
         # Multiplayer motion is simulated by the server; Character remains the
         # single-player physics implementation and receives server snapshots below.
-        if not self.interface.room_ready:
+        if not self.interface.room_ready and not self.interface.race_over:
             self.player.movement(self.key_map, dt)
         self.player.mouse_look(self.key_map, dt)
-        if not self.interface.room_ready:
+        if not self.interface.room_ready and not self.interface.race_over:
             self.ground_collision()
         self.update_camera(dt)
         self._update_remote_cars(dt)
@@ -322,11 +330,13 @@ class GameMechanics(ShowBase):
         return task.cont
 
     def interface_loop(self, task):
+        """Drain queued UI and network events outside the network worker thread."""
         self.interface.update()
         self._process_network_game_events()
         return task.cont
 
     def _process_network_game_events(self) -> None:
+        """Apply queued server events to Panda nodes on the game thread only."""
         for event in self.interface.drain_game_events():
             event_type = event.get("type")
             if event_type == "PLAYER_JOINED":
@@ -381,7 +391,8 @@ class GameMechanics(ShowBase):
             remote_car.update(dt)
 
     def _send_local_car_state(self, dt: float) -> None:
-        if not self.interface.room_ready:
+        """Sample controls at a fixed rate; the server computes multiplayer motion."""
+        if not self.interface.room_ready or not self.interface.race_started:
             self._state_send_elapsed = 0.0
             return
 
@@ -403,6 +414,7 @@ class GameMechanics(ShowBase):
             remote_car.destroy()
 
     def _clear_remote_cars(self) -> None:
+        """Destroy opponent models after leaving a room or losing its connection."""
         for remote_car in self.remote_cars.values():
             remote_car.destroy()
         self.remote_cars.clear()

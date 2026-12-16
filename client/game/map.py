@@ -3,6 +3,8 @@ import sys
 
 
 class Map:
+    """Load the static track model and mark it as a ground-collision surface."""
+
     def __init__(self, base):
         self.base = base
         try:

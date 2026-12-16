@@ -3,6 +3,7 @@ from threading import Lock
 
 
 class ConnectionStatus(str, Enum):
+    """Lifecycle states shared between the game thread and network worker."""
     DISCONNECTED = "DISCONNECTED"
     CONNECTING = "CONNECTING"
     CONNECTED = "CONNECTED"
@@ -11,6 +12,7 @@ class ConnectionStatus(str, Enum):
 
 
 class NetworkState:
+    """Thread-safe connection status and last error snapshot."""
 
     def __init__(self) -> None:
         self._lock = Lock()

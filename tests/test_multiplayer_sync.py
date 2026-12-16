@@ -2,17 +2,25 @@ import socket
 import threading
 import time
 import unittest
+import os
+import asyncio
 from queue import Empty
 from types import SimpleNamespace
 from typing import Any
 
 import uvicorn
+import websockets
 from panda3d.core import NodePath, PandaNode
 
 from client.game.remote_car import RemoteCar
 from client.network import NetworkClient
+from server.security.tokens import create_access_token
+
 from server.main import app
 from server.game.car_simulator import CarSimulator
+from server.game.race_session import RacePhase, RaceSession
+from server.game.race_track import START_GATE, TRACK_CHECKPOINTS
+from server.game.race_track import CheckpointGate
 
 
 class RemoteCarInterpolationTest(unittest.TestCase):
@@ -42,6 +50,8 @@ class RemoteCarInterpolationTest(unittest.TestCase):
 class WebSocketCarStateRelayTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        cls.previous_jwt_secret = os.environ.get("JWT_SECRET_KEY")
+        os.environ["JWT_SECRET_KEY"] = "test-only-secret-key-with-at-least-32-chars"
         cls.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         cls.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         cls.listener.bind(("127.0.0.1", 0))
@@ -70,6 +80,10 @@ class WebSocketCarStateRelayTest(unittest.TestCase):
         cls.server.should_exit = True
         cls.server_thread.join(timeout=5.0)
         cls.listener.close()
+        if cls.previous_jwt_secret is None:
+            os.environ.pop("JWT_SECRET_KEY", None)
+        else:
+            os.environ["JWT_SECRET_KEY"] = cls.previous_jwt_secret
 
     @staticmethod
     def _wait_for(
@@ -87,8 +101,10 @@ class WebSocketCarStateRelayTest(unittest.TestCase):
 
     def test_create_join_state_relay_validation_and_disconnect(self) -> None:
         uri = f"ws://127.0.0.1:{self.port}/ws/rooms"
-        host = NetworkClient(uri)
-        guest = NetworkClient(uri)
+        host_token, _ = create_access_token(1001)
+        guest_token, _ = create_access_token(1002)
+        host = NetworkClient(uri, auth_token=host_token)
+        guest = NetworkClient(uri, auth_token=guest_token)
         try:
             self.assertTrue(host.connect())
             self.assertEqual(self._wait_for(host, "NETWORK_CONNECTED")["type"], "NETWORK_CONNECTED")
@@ -107,6 +123,11 @@ class WebSocketCarStateRelayTest(unittest.TestCase):
             joined_host = self._wait_for(host, "PLAYER_JOINED")
             self.assertEqual(joined_host["player_id"], joined["player_id"])
 
+            self.assertTrue(host.send_message({"action": "READY"}))
+            self.assertTrue(guest.send_message({"action": "READY"}))
+            self._wait_for(host, "RACE_STARTED", timeout=8.0)
+            self._wait_for(guest, "RACE_STARTED", timeout=8.0)
+
             controls = {"forward": True, "backward": False, "left": False,
                         "right": False, "handbrake": False, "clutch": False,
                         "gear": 1, "engine_on": True}
@@ -122,11 +143,33 @@ class WebSocketCarStateRelayTest(unittest.TestCase):
             self.assertEqual(error["code"], "INVALID_CAR_CONTROLS")
 
             guest.disconnect(timeout=3.0)
+            race_result = self._wait_for(host, "RACE_FINISHED")
+            self.assertEqual(race_result["winner_id"], created["player_id"])
+            self.assertEqual(race_result["reason"], "opponent_disconnected")
             left = self._wait_for(host, "PLAYER_LEFT")
             self.assertEqual(left["player_id"], joined["player_id"])
         finally:
             host.disconnect(timeout=3.0)
             guest.disconnect(timeout=3.0)
+
+    def test_websocket_rejects_missing_and_invalid_tokens(self) -> None:
+        uri = f"ws://127.0.0.1:{self.port}/ws/rooms"
+
+        async def open_without_token() -> None:
+            async with websockets.connect(uri):
+                self.fail("Unauthenticated WebSocket was accepted")
+
+        async def open_with_invalid_token() -> None:
+            async with websockets.connect(
+                uri,
+                additional_headers={"Authorization": "Bearer invalid-token"},
+            ):
+                self.fail("Invalid JWT was accepted")
+
+        with self.assertRaises(websockets.exceptions.InvalidStatus):
+            asyncio.run(open_without_token())
+        with self.assertRaises(websockets.exceptions.InvalidStatus):
+            asyncio.run(open_with_invalid_token())
 
 
 class CarSimulatorTest(unittest.TestCase):
@@ -138,6 +181,99 @@ class CarSimulatorTest(unittest.TestCase):
         self.assertGreater(second["speed"], first["speed"])
         self.assertGreater(second["y"], first["y"])
         self.assertAlmostEqual(second["x"], 0.0)
+
+
+class RaceSessionTest(unittest.TestCase):
+    @staticmethod
+    def _new_race() -> RaceSession:
+        # A compact clockwise test circuit with explicit server-side gates.
+        gates = (
+            CheckpointGate("north", 0, 10, 0, 1, 5),
+            CheckpointGate("east", 10, 10, 1, 0, 5),
+            CheckpointGate("south", 10, 0, 0, -1, 5),
+            CheckpointGate("west", 0, 0, -1, 0, 5),
+        )
+        start = CheckpointGate("start", 0, 0, 0, 1, 5)
+        race = RaceSession(gates, start)
+        race.add_player("p1")
+        race.add_player("p2")
+        assert race.mark_ready("p1") is False
+        assert race.mark_ready("p2") is True
+        assert race.begin_countdown()
+        assert race.start({"p1": (0, -1), "p2": (0, -1)})
+        return race
+
+    @staticmethod
+    def _cross(race: RaceSession, p: str, a: tuple[float, float], b: tuple[float, float]):
+        return race.update_position(p, *a), race.update_position(p, *b)
+
+    def _complete_lap(self, race: RaceSession, y_start: float = 1.0):
+        # Start line, then all four gates in order, then start line again.
+        if y_start < 0:
+            self._cross(race, "p1", (0, -1), (0, 1))
+        self._cross(race, "p1", (0, 9), (0, 11))
+        self._cross(race, "p1", (9, 10), (11, 10))
+        self._cross(race, "p1", (10, 1), (10, -1))
+        self._cross(race, "p1", (1, 0), (-1, 0))
+        return self._cross(race, "p1", (-1, -1), (-1, 1))[-1]
+
+    def test_requires_ordered_checkpoints_and_finishes_after_three_laps(self) -> None:
+        race = self._new_race()
+        # Repeated start/finish line crossings alone must never count a lap.
+        for _ in range(6):
+            race.update_position("p1", 0, -1)
+            race.update_position("p1", 0, 1)
+        self.assertEqual(race.laps["p1"], 0)
+
+        for expected_lap in (1, 2):
+            result = self._complete_lap(race)
+            self.assertEqual(result["type"], "LAP_COMPLETED")
+            self.assertEqual(result["lap"], expected_lap)
+        result = self._complete_lap(race)
+        self.assertEqual(result["type"], "RACE_FINISHED")
+        self.assertEqual(result["winner_id"], "p1")
+        self.assertEqual(result["reason"], "completed")
+        self.assertEqual(race.phase, RacePhase.FINISHED)
+
+    def test_disconnect_during_race_awards_surviving_player(self) -> None:
+        race = self._new_race()
+        result = race.disconnect("p2")
+        self.assertEqual(result["winner_id"], "p1")
+        self.assertEqual(result["reason"], "opponent_disconnected")
+        self.assertEqual(race.phase, RacePhase.FINISHED)
+
+    def test_imported_track_gates_count_only_complete_ordered_laps(self) -> None:
+        # Exercise the actual imported-track gates by crossing each one in sequence.
+        race = RaceSession()
+        race.add_player("p1")
+        race.add_player("p2")
+        race.mark_ready("p1")
+        race.mark_ready("p2")
+        self.assertTrue(race.begin_countdown())
+        self.assertTrue(race.start({"p1": (15.0, -5.0), "p2": (15.0, 5.0)}))
+
+        # The cars launch toward negative X across the new track's start line.
+        launch = race.update_position("p1", -1.0, -5.0)
+        self.assertEqual(launch["type"], "LAP_STARTED")
+
+        for expected_lap in (1, 2, 3):
+            for gate in TRACK_CHECKPOINTS:
+                # Points on either side of each gate simulate the server's swept crossing check.
+                start = (gate.x - gate.normal_x * 10, gate.y - gate.normal_y * 10)
+                end = (gate.x + gate.normal_x * 10, gate.y + gate.normal_y * 10)
+                race.update_position("p1", *start)
+                race.update_position("p1", *end)
+
+            before_start = (START_GATE.x - START_GATE.normal_x, START_GATE.y)
+            after_start = (START_GATE.x + START_GATE.normal_x, START_GATE.y)
+            race.update_position("p1", *before_start)
+            result = race.update_position("p1", *after_start)
+            if expected_lap < 3:
+                self.assertEqual(result["type"], "LAP_COMPLETED")
+                self.assertEqual(result["lap"], expected_lap)
+            else:
+                self.assertEqual(result["type"], "RACE_FINISHED")
+                self.assertEqual(result["winner_id"], "p1")
 
 
 if __name__ == "__main__":
