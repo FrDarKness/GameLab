@@ -249,7 +249,8 @@ class Interface:
             if h > 0:
                 self.update_layout(w / float(h))
 
-        self._show_auth_screen()
+        # Let players enter the offline mode without creating an account first.
+        self._show_main_menu()
 
     def update_layout(self, aspect_ratio: float) -> None:
         edge_x = max(1.0, aspect_ratio)
@@ -1031,7 +1032,7 @@ class Interface:
         return f"{scheme}://{parsed.netloc}"
 
     def _show_auth_screen(self) -> None:
-        """Show account login before exposing the game mode menu."""
+        """Ask for an account only after the player selects multiplayer."""
         self.game.gameplay_active = False
         self.game.render.hide()
         self.frame.show()
@@ -1045,7 +1046,6 @@ class Interface:
             self.room_entry,
             self.join_button,
             self.leave_button,
-            self.back_button,
         ):
             self._set_visible(widget, False)
         for widget in (
@@ -1059,6 +1059,7 @@ class Interface:
             self.auth_register_button,
         ):
             self._set_visible(widget, True)
+        self._set_visible(self.back_button, True)
         self.auth_login_entry["focus"] = 1
         self.auth_password_entry["focus"] = 0
         self.race_status.hide()
@@ -1128,12 +1129,13 @@ class Interface:
         self._set_dashboard_visible(False)
 
     def show_main_menu(self) -> None:
-        if self._access_token:
-            self._show_main_menu()
-        else:
-            self._show_auth_screen()
+        self._show_main_menu()
 
     def show_multiplayer(self) -> None:
+        # Authentication is needed for room traffic, but never for offline play.
+        if not self._access_token:
+            self._show_auth_screen()
+            return
         self.title["text"] = "MULTIPLAYER"
         self.status["text"] = "Create or join a room"
         self.room_label["text"] = ""
@@ -1583,7 +1585,8 @@ class Interface:
                 self._access_token = token
                 self._endpoint = self._pending_auth_endpoint
                 self.auth_password_entry.enterText("")
-                self._show_main_menu()
+                # Continue into room creation/joining after multiplayer login.
+                self.show_multiplayer()
                 self.status["text"] = f"Welcome, {login}"
             else:
                 self.status["text"] = str(result.get("detail", "Login failed"))
