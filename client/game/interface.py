@@ -1037,6 +1037,10 @@ class Interface:
         self.game.render.hide()
         self.frame.show()
         self.title["text"] = "ACCOUNT LOGIN"
+        # Keep the back control in the header, clear of the two auth actions below.
+        self.title.setPos(-0.24, 0, 0.48)
+        self.back_button.setPos(0.52, 0, 0.49)
+        self.back_button.setScale(0.55)
         self.status["text"] = "Log in or create an account"
         self.room_label["text"] = ""
         for widget in (self.single_button, self.multiplayer_button):
@@ -1100,6 +1104,9 @@ class Interface:
 
     def _show_main_menu(self) -> None:
         self.title["text"] = "DEATH RACES"
+        self.title.setPos(0, 0, 0.48)
+        self.back_button.setPos(-0.38, 0, -0.60)
+        self.back_button.setScale(0.75)
         self.status["text"] = "Select a game mode"
         self.room_label["text"] = ""
         self.room_entry["focus"] = 0
@@ -1137,6 +1144,9 @@ class Interface:
             self._show_auth_screen()
             return
         self.title["text"] = "MULTIPLAYER"
+        self.title.setPos(0, 0, 0.48)
+        self.back_button.setPos(-0.38, 0, -0.60)
+        self.back_button.setScale(0.75)
         self.status["text"] = "Create or join a room"
         self.room_label["text"] = ""
         for widget in (self.single_button, self.multiplayer_button):
