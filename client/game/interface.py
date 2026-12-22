@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import urlsplit
 from .abilities import AbilitySystem
 from direct.gui import DirectGuiGlobals as DGG
+from .musicPlayer import MusicPlayer
 
 from direct.gui.DirectGui import DirectButton, DirectEntry, DirectFrame, DirectLabel, OnscreenText
 from panda3d.core import (
@@ -223,6 +224,7 @@ class Interface:
             command=self.send_ready,
             pos=(0.0, 0, 0.9),
         )
+        self.musicPlayer = MusicPlayer(game)
         self.race_status.hide()
         self.race_leave_button.hide()
         self.race_ready_button.hide()
@@ -255,6 +257,9 @@ class Interface:
     def update_layout(self, aspect_ratio: float) -> None:
         edge_x = max(1.0, aspect_ratio)
 
+        if hasattr(self, "music_player"):
+            self.musicPlayer.set_pos(-edge_x + 0.37, 0.90)
+
         if hasattr(self, "dashboard_root"):
             self.dashboard_root.setPos(edge_x - 0.41, 0, -0.66)
 
@@ -262,10 +267,10 @@ class Interface:
             self.minimap_root.setPos(-edge_x + 0.35, 0, -0.66)
 
         if hasattr(self, "score_label"):
-            self.score_label.setPos(-edge_x + 0.35, 0, 0.80)
+            self.score_label.setPos(-edge_x + 0.35, 0, 0.72)
 
         if hasattr(self, "race_status"):
-            self.race_status.setPos(-edge_x + 0.41, 0, 0.90)
+            self.race_status.setPos(-edge_x + 0.41, 0, 0.62)
 
         if hasattr(self, "race_leave_button"):
             self.race_leave_button.setPos(edge_x - 0.51, 0, 0.90)
@@ -1176,6 +1181,8 @@ class Interface:
         self.game._ability_sector = 0
         self.game._was_on_finish_line = True
         self.offer_lap_abilities(0)
+        if hasattr(self, "music_player"):
+            self.music_player.shuffle_and_start()
         self.game.gameplay_active = True
         self.game.render.show()
         self.frame.hide()
@@ -1431,6 +1438,8 @@ class Interface:
         self._set_dashboard_visible(False)
 
     def update(self) -> None:
+        if hasattr(self, "music_player"):
+            self.music_player.update()
         self._flush_raw_room_keys()
         self._remember_room_entry()
         self._process_auth_results()
@@ -1523,6 +1532,8 @@ class Interface:
                 self.race_started = True
                 self.update_score(0)
                 self.offer_lap_abilities(0)
+                if hasattr(self, "music_player"):
+                    self.music_player.shuffle_and_start()
                 self.race_status["text"] = "GO!  |  LAP 0/5"
                 self.race_ready_button.hide()
             elif event_type in {"CHECKPOINT", "LAP_STARTED", "LAP_COMPLETED"}:
@@ -1609,6 +1620,8 @@ class Interface:
         if self._closed:
             return
         self._closed = True
+        if hasattr(self, "music_player"):
+            self.music_player.destroy()
         if self.network is not None:
             self.network.disconnect(timeout=0)
         self.frame.destroy()
