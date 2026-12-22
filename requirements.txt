@@ -1,2 +1,4 @@
 panda3d>=1.10.16
+# Panda3D needs this loader plugin for the game's GLB map and car assets.
+panda3d-gltf>=1.3,<2
 websockets>=14,<18

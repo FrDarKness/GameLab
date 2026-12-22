@@ -1,6 +1,8 @@
+#eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIzIiwiaWF0IjoxNzk3ODk0MTg0LCJleHAiOjE3OTc4OTc3ODR9.548qU2bAiuPgT7xyxC90josM75sdSMSl1n7hN87msog
 import os
 import sys
 import math
+from pathlib import Path
 from direct.showbase.ShowBase import ShowBase
 from direct.task.Task import Task
 from typing import Any
@@ -123,14 +125,26 @@ class GameMechanics(ShowBase):
         self.init_camera()
         self.init_input()
 
-        try:
-            font_path = Filename.from_os_specific(r"C:\Windows\Fonts\arial.ttf").getFullpath()
-            cyrillic_font = self.loader.loadFont(font_path)
-            if cyrillic_font is not None:
-                cyrillic_font.setPixelsPerUnit(60)
-                DGG.setDefaultFont(cyrillic_font)
-        except OSError:
-            pass
+        # Pick an installed font per platform so Cyrillic HUD text works on Linux too.
+        font_candidates = (
+            Path(r"C:\Windows\Fonts\arial.ttf"),
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+            Path("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"),
+            Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"),
+            # Omarchy's Arch-based image installs Liberation Sans in this directory.
+            Path("/usr/share/fonts/liberation/LiberationSans-Regular.ttf"),
+        )
+        font_path = next((path for path in font_candidates if path.is_file()), None)
+        if font_path is not None:
+            try:
+                cyrillic_font = self.loader.loadFont(
+                    Filename.from_os_specific(str(font_path)).getFullpath()
+                )
+                if cyrillic_font is not None:
+                    cyrillic_font.setPixelsPerUnit(60)
+                    DGG.setDefaultFont(cyrillic_font)
+            except OSError:
+                pass
 
         self.interface = Interface(self)
         self.score = 0

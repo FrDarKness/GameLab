@@ -39,16 +39,23 @@ also deletes that volume and its data.
 
 ## Connect a game client
 
-On the machine running Docker, configure the client to use:
+The first game screen has a **SERVER WEBSOCKET URL** field. Enter the server
+address there before logging in or registering. Use the Docker host's Tailscale
+IP when connecting across separate networks, for example:
 
 ```text
-GAMELAB_WS_URL=ws://127.0.0.1:8000/ws/rooms
+ws://100.110.13.17:8000/ws/rooms
 ```
 
-Another computer on the same network should use the Docker host's LAN IP instead
-of `127.0.0.1`, and the host firewall must allow the selected `SERVER_PORT`.
-Players still need an access token from `POST /api/auth/login` in
-`GAMELAB_ACCESS_TOKEN`.
+On the computer running Docker, `ws://127.0.0.1:8000/ws/rooms` also works. The
+field is prefilled from `GAMELAB_WS_URL`, if set, or defaults to that local
+address. The client derives the HTTP account API address from this field. The
+host firewall must allow the selected `SERVER_PORT`.
+
+When the game starts, players can log in or create an account on the first
+screen. The client sends those credentials to the server's account API without
+blocking the game loop, keeps the returned short-lived JWT in memory, and uses
+it for the room WebSocket connection. Each player needs a separate account.
 
 Do not commit `.env`; it contains database credentials and the JWT signing key.
 Only `.env.example` belongs in version control.

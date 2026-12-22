@@ -4,6 +4,7 @@ import math
 import logging
 from queue import Empty, Queue
 from typing import Any
+from urllib.parse import urlsplit
 from .abilities import AbilitySystem
 from direct.gui import DirectGuiGlobals as DGG
 
@@ -22,7 +23,7 @@ from panda3d.core import (
     Vec3
 )
 
-from client.network import ConnectionStatus, NetworkClient
+from client.network import AccountAuthClient, ConnectionStatus, NetworkClient
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +50,12 @@ class Interface:
         self._last_room_cursor = 0
         self._closed = False
         self._endpoint = os.getenv("GAMELAB_WS_URL", "ws://127.0.0.1:8000/ws/rooms")
-        self._access_token = os.getenv("GAMELAB_ACCESS_TOKEN")
+        self._access_token: str | None = None
+        self._auth_results: Queue[dict[str, Any]] = Queue()
+        self._auth_client = AccountAuthClient(
+            self._derive_api_base(self._endpoint), self._auth_results
+        )
+        self._pending_auth_endpoint = self._endpoint
 
         self.frame = DirectFrame(
             parent=game.aspect2d,
@@ -59,6 +65,78 @@ class Interface:
         self.title = self._label("MULTIPLAYER", 0.48, scale=0.09)
         self.status = self._label("Choose an option", 0.23, scale=0.047)
         self.room_label = self._label("", 0.05, scale=0.06)
+
+        # Account credentials are entered in-game; the returned JWT stays in memory.
+        self.auth_login_entry = DirectEntry(
+            parent=self.frame,
+            initialText="",
+            scale=0.065,
+            width=14,
+            numLines=1,
+            focus=0,
+            frameColor=(0.12, 0.16, 0.22, 1),
+            text_fg=(1, 1, 1, 1),
+            pos=(-0.40, 0, -0.22),
+        )
+        self.auth_password_entry = DirectEntry(
+            parent=self.frame,
+            initialText="",
+            scale=0.065,
+            width=14,
+            numLines=1,
+            focus=0,
+            obscured=1,
+            frameColor=(0.12, 0.16, 0.22, 1),
+            text_fg=(1, 1, 1, 1),
+            pos=(-0.40, 0, -0.45),
+        )
+        self.auth_server_entry = DirectEntry(
+            parent=self.frame,
+            initialText=self._endpoint,
+            scale=0.042,
+            width=30,
+            numLines=1,
+            focus=0,
+            frameColor=(0.12, 0.16, 0.22, 1),
+            text_fg=(1, 1, 1, 1),
+            pos=(-0.63, 0, 0.02),
+        )
+        self.auth_server_label = DirectLabel(
+            parent=self.frame,
+            text="SERVER WEBSOCKET URL",
+            text_scale=0.026,
+            text_fg=(0.72, 0.82, 0.94, 1),
+            frameColor=(0, 0, 0, 0),
+            pos=(0, 0, 0.13),
+        )
+        self.auth_login_label = DirectLabel(
+            parent=self.frame,
+            text="LOGIN",
+            text_scale=0.026,
+            text_fg=(0.72, 0.82, 0.94, 1),
+            frameColor=(0, 0, 0, 0),
+            pos=(-0.63, 0, -0.22),
+        )
+        self.auth_password_label = DirectLabel(
+            parent=self.frame,
+            text="PASSWORD",
+            text_scale=0.026,
+            text_fg=(0.72, 0.82, 0.94, 1),
+            frameColor=(0, 0, 0, 0),
+            pos=(-0.63, 0, -0.45),
+        )
+        self.auth_login_button = self._button("LOG IN", -0.34, self.login_account)
+        self.auth_register_button = self._button(
+            "CREATE ACCOUNT", -0.34, self.register_account
+        )
+        for button, x, label in (
+            (self.auth_login_button, -0.37, "LOG IN"),
+            (self.auth_register_button, 0.37, "CREATE ACCOUNT"),
+        ):
+            button["text"] = label
+            button["frameSize"] = (-0.34, 0.34, -0.075, 0.075)
+            button["text_scale"] = 0.038
+            button.setPos(x, 0, -0.61)
 
         self.single_button = self._button("SINGLE PLAYER", -0.28, self.start_single_player)
         self.multiplayer_button = self._button("MULTIPLAYER", -0.48, self.show_multiplayer)
@@ -171,7 +249,7 @@ class Interface:
             if h > 0:
                 self.update_layout(w / float(h))
 
-        self._show_main_menu()
+        self._show_auth_screen()
 
     def update_layout(self, aspect_ratio: float) -> None:
         edge_x = max(1.0, aspect_ratio)
@@ -921,14 +999,127 @@ class Interface:
     def _set_visible(self, widget: Any, visible: bool) -> None:
         widget.show() if visible else widget.hide()
 
+    @staticmethod
+    def _normalize_websocket_url(value: str) -> str | None:
+        """Accept a WebSocket URL or host and add the room path when omitted."""
+        candidate = value.strip()
+        if not candidate:
+            return None
+        if "://" not in candidate:
+            candidate = f"ws://{candidate}"
+        parsed = urlsplit(candidate)
+        if parsed.scheme not in {"ws", "wss"} or not parsed.netloc:
+            return None
+        if parsed.username or parsed.password or parsed.fragment:
+            return None
+        try:
+            parsed.port
+        except ValueError:
+            return None
+        path = parsed.path.rstrip("/")
+        if path not in {"", "/ws/rooms"} or parsed.query:
+            return None
+        return f"{parsed.scheme}://{parsed.netloc}/ws/rooms"
+
+    @staticmethod
+    def _derive_api_base(websocket_url: str) -> str:
+        """Use the manually configured WebSocket host for the HTTP account API."""
+        parsed = urlsplit(websocket_url)
+        scheme = {"ws": "http", "wss": "https"}.get(parsed.scheme, "http")
+        if not parsed.netloc:
+            return "http://127.0.0.1:8000"
+        return f"{scheme}://{parsed.netloc}"
+
+    def _show_auth_screen(self) -> None:
+        """Show account login before exposing the game mode menu."""
+        self.game.gameplay_active = False
+        self.game.render.hide()
+        self.frame.show()
+        self.title["text"] = "ACCOUNT LOGIN"
+        self.status["text"] = "Log in or create an account"
+        self.room_label["text"] = ""
+        for widget in (self.single_button, self.multiplayer_button):
+            self._set_visible(widget, False)
+        for widget in (
+            self.create_button,
+            self.room_entry,
+            self.join_button,
+            self.leave_button,
+            self.back_button,
+        ):
+            self._set_visible(widget, False)
+        for widget in (
+            self.auth_login_entry,
+            self.auth_password_entry,
+            self.auth_server_entry,
+            self.auth_server_label,
+            self.auth_login_label,
+            self.auth_password_label,
+            self.auth_login_button,
+            self.auth_register_button,
+        ):
+            self._set_visible(widget, True)
+        self.auth_login_entry["focus"] = 1
+        self.auth_password_entry["focus"] = 0
+        self.race_status.hide()
+        self.race_leave_button.hide()
+        self.race_ready_button.hide()
+        self._set_keypad_visible(False)
+        self._set_dashboard_visible(False)
+
+    def login_account(self) -> None:
+        self._submit_account_auth(register=False)
+
+    def register_account(self) -> None:
+        self._submit_account_auth(register=True)
+
+    def _submit_account_auth(self, *, register: bool) -> None:
+        endpoint = self._normalize_websocket_url(self.auth_server_entry.get())
+        if endpoint is None:
+            self.status["text"] = "Enter a valid ws:// or wss:// server URL"
+            return
+        login = self.auth_login_entry.get().strip()
+        password = self.auth_password_entry.get()
+        if not login or not password:
+            self.status["text"] = "Enter both login and password"
+            return
+        if register and len(password) < 8:
+            self.status["text"] = "Password must be at least 8 characters"
+            return
+        self._pending_auth_endpoint = endpoint
+        self._auth_client = AccountAuthClient(
+            self._derive_api_base(endpoint), self._auth_results
+        )
+        if not self._auth_client.submit(login, password, register=register):
+            self.status["text"] = "Account request is already in progress"
+            return
+        self.auth_login_button["state"] = DGG.DISABLED
+        self.auth_register_button["state"] = DGG.DISABLED
+        self.status["text"] = "Creating account…" if register else "Logging in…"
+
     def _show_main_menu(self) -> None:
         self.title["text"] = "DEATH RACES"
         self.status["text"] = "Select a game mode"
         self.room_label["text"] = ""
         self.room_entry["focus"] = 0
+        self.auth_login_entry["focus"] = 0
+        self.auth_password_entry["focus"] = 0
         self._remember_room_entry()
         self.race_status.hide()
         self.race_leave_button.hide()
+        for widget in (
+            self.auth_login_entry,
+            self.auth_password_entry,
+            self.auth_server_entry,
+            self.auth_server_label,
+            self.auth_login_label,
+            self.auth_password_label,
+            self.auth_login_button,
+            self.auth_register_button,
+        ):
+            self._set_visible(widget, False)
+        self.auth_login_button["state"] = DGG.NORMAL
+        self.auth_register_button["state"] = DGG.NORMAL
         for widget in (self.single_button, self.multiplayer_button):
             self._set_visible(widget, True)
         for widget in (self.create_button, self.room_entry, self.join_button, self.leave_button, self.back_button):
@@ -937,7 +1128,10 @@ class Interface:
         self._set_dashboard_visible(False)
 
     def show_main_menu(self) -> None:
-        self._show_main_menu()
+        if self._access_token:
+            self._show_main_menu()
+        else:
+            self._show_auth_screen()
 
     def show_multiplayer(self) -> None:
         self.title["text"] = "MULTIPLAYER"
@@ -1167,7 +1361,7 @@ class Interface:
 
     def _connect_for_room(self, request: dict[str, str], status: str) -> None:
         if not self._access_token:
-            self.status["text"] = "Log in through /api/auth/login and set GAMELAB_ACCESS_TOKEN"
+            self.status["text"] = "Log in from the account screen first"
             return
         if self.network is not None:
             if self.network.state.status not in (ConnectionStatus.STOPPED, ConnectionStatus.DISCONNECTED):
@@ -1227,6 +1421,7 @@ class Interface:
     def update(self) -> None:
         self._flush_raw_room_keys()
         self._remember_room_entry()
+        self._process_auth_results()
         if self.network is None:
             return
         for message in self.network.drain_messages():
@@ -1368,6 +1563,30 @@ class Interface:
 
         if self.network.state.status is ConnectionStatus.CONNECTING and self._action_pending:
             self.status["text"] = "Connecting to server…"
+
+    def _process_auth_results(self) -> None:
+        """Apply account worker results on Panda3D's main thread."""
+        while True:
+            try:
+                result = self._auth_results.get_nowait()
+            except Empty:
+                return
+            self.auth_login_button["state"] = DGG.NORMAL
+            self.auth_register_button["state"] = DGG.NORMAL
+            if result.get("type") == "AUTH_SUCCESS":
+                token = result.get("access_token")
+                login = result.get("login")
+                if not isinstance(token, str) or not isinstance(login, str):
+                    self.status["text"] = "Server returned an invalid login response"
+                    continue
+                # Keep the short-lived token in memory and use the address just authenticated.
+                self._access_token = token
+                self._endpoint = self._pending_auth_endpoint
+                self.auth_password_entry.enterText("")
+                self._show_main_menu()
+                self.status["text"] = f"Welcome, {login}"
+            else:
+                self.status["text"] = str(result.get("detail", "Login failed"))
 
     def _set_room_waiting(self) -> None:
         self.status["text"] = "Waiting for second player…"
