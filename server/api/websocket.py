@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from server.game.room import Room, RoomState
+from server.database.profiles import get_public_profile
 from server.game.room_manager import (
     RoomFullError,
     RoomManager,
@@ -89,6 +90,7 @@ async def room_websocket(websocket: WebSocket) -> None:
     except InvalidTokenError:
         await websocket.close(code=1008, reason="Invalid or expired access token")
         return
+    profile = await get_public_profile(account_id)
     await websocket.accept()
     room_id: str | None = None
     player_id: str | None = None
@@ -114,6 +116,7 @@ async def room_websocket(websocket: WebSocket) -> None:
                 "type": "ROOM_CREATED",
                 "room_id": room_id,
                 "player_id": player_id,
+                "players": [{"player_id": player_id, **profile}],
                 "state": room.state.value,
             })
             logger.info("Room %s created by player %s", room_id, player_id)
@@ -141,10 +144,18 @@ async def room_websocket(websocket: WebSocket) -> None:
                 return
 
             room_id = room.room_id
+            players = [
+                {"player_id": room_player_id, **await get_public_profile(room_account_id)}
+                for room_player_id, room_account_id in room.account_ids.items()
+            ]
+            joining_profile = next(
+                item for item in players if item["player_id"] == player_id
+            )
             await _send(websocket, {
                 "type": "ROOM_JOINED",
                 "room_id": room_id,
                 "player_id": player_id,
+                "players": players,
                 "other_player_ids": [
                     other_id for other_id, _ in recipients if other_id != player_id
                 ],
@@ -154,6 +165,7 @@ async def room_websocket(websocket: WebSocket) -> None:
                 "type": "PLAYER_JOINED",
                 "room_id": room_id,
                 "player_id": player_id,
+                "profile": joining_profile,
                 "state": RoomState.READY.value,
             })
             logger.info("Player %s joined room %s", player_id, room_id)
@@ -254,6 +266,13 @@ async def _receive_room_messages(
                             logger.exception("Could not persist completed race %s", race_event.get("match_id"))
                             saved = False
                         race_event["result_saved"] = saved
+                        race_event["players"] = [
+                            {
+                                "player_id": room_player_id,
+                                **await get_public_profile(room_account_id),
+                            }
+                            for room_player_id, room_account_id in room.account_ids.items()
+                        ]
                 await _broadcast(list(room.players.items()), {
                     "type": event_type, "player_id": player_id, **race_event,
                 })

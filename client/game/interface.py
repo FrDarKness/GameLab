@@ -47,6 +47,8 @@ class Interface:
         self._game_events: Queue[dict[str, Any]] = Queue()
         self._pending_room_keys: list[str] = []
         self._pending_room_snapshot: tuple[str, int] | None = None
+        # Public nickname/win snapshots arrive as room events and are rendered here.
+        self._leaderboard_profiles: dict[str, tuple[str, int | None]] = {}
         self._last_room_text = ""
         self._last_room_cursor = 0
         self._closed = False
@@ -244,6 +246,7 @@ class Interface:
             pos=(-0.98, 0, 0.80),
         )
         self.score_label.hide()
+        self._build_leaderboard()
         self._set_dashboard_visible(False)
 
         if self.game.win is not None and self.game.win.hasSize():
@@ -262,6 +265,8 @@ class Interface:
 
         if hasattr(self, "dashboard_root"):
             self.dashboard_root.setPos(edge_x - 0.41, 0, -0.66)
+        if hasattr(self, "leaderboard_panel"):
+            self.leaderboard_panel.setPos(edge_x - 0.47, 0, 0.79)
 
         if hasattr(self, "minimap_root"):
             self.minimap_root.setPos(-edge_x + 0.35, 0, -0.66)
@@ -798,6 +803,74 @@ class Interface:
             self.off_track_label.hide()
             self.score_label.hide()
 
+    def _build_leaderboard(self) -> None:
+        """Create the compact two-player win counter in the top-right HUD."""
+        self.leaderboard_panel = DirectFrame(
+            parent=self.game.aspect2d,
+            frameColor=(0.025, 0.045, 0.075, 0.88),
+            frameSize=(-0.44, 0.44, -0.16, 0.16),
+            pos=(0, 0, 0.79),
+        )
+        DirectLabel(
+            parent=self.leaderboard_panel,
+            text="PLAYER WINS",
+            text_scale=0.028,
+            text_fg=(0.75, 0.86, 1.0, 1),
+            frameColor=(0, 0, 0, 0),
+            pos=(0, 0, 0.105),
+        )
+        self.leaderboard_rows = [
+            DirectLabel(
+                parent=self.leaderboard_panel,
+                text="",
+                text_scale=0.027,
+                text_fg=(1, 1, 1, 1),
+                frameColor=(0, 0, 0, 0),
+                pos=(0, 0, z),
+            )
+            for z in (0.035, -0.055)
+        ]
+        self.leaderboard_panel.hide()
+
+    def _apply_leaderboard_profiles(self, profiles: Any) -> None:
+        """Validate room profile snapshots before displaying server-owned wins."""
+        if not isinstance(profiles, list):
+            return
+        for profile in profiles:
+            if not isinstance(profile, dict):
+                continue
+            player_id = profile.get("player_id")
+            login = profile.get("login")
+            wins = profile.get("wins")
+            if (
+                not isinstance(player_id, str)
+                or not isinstance(login, str)
+                or (wins is not None and (isinstance(wins, bool) or not isinstance(wins, int) or wins < 0))
+            ):
+                continue
+            self._leaderboard_profiles[player_id] = (login, wins)
+        self._refresh_leaderboard()
+
+    def _refresh_leaderboard(self) -> None:
+        """Order the local driver first and refresh both visible HUD rows."""
+        players = list(self._leaderboard_profiles.items())
+        players.sort(key=lambda item: item[0] != self.player_id)
+        for index, row in enumerate(self.leaderboard_rows):
+            if index >= len(players):
+                row["text"] = ""
+                continue
+            player_id, (login, wins) = players[index]
+            marker = " (YOU)" if player_id == self.player_id else ""
+            win_text = str(wins) if wins is not None else "-"
+            row["text"] = f"{login[:14]}{marker}   {win_text} W"
+
+    def _set_leaderboard_visible(self, visible: bool) -> None:
+        if visible:
+            self._refresh_leaderboard()
+            self.leaderboard_panel.show()
+        else:
+            self.leaderboard_panel.hide()
+
     def update_engine(self, is_on: bool) -> None:
         if is_on:
             self.engine_circle_np.setColorScale(0.15, 0.85, 0.28, 1.0)
@@ -1040,6 +1113,7 @@ class Interface:
         """Ask for an account only after the player selects multiplayer."""
         self.game.gameplay_active = False
         self.game.render.hide()
+        self._set_leaderboard_visible(False)
         self.frame.show()
         self.title["text"] = "ACCOUNT LOGIN"
         # Keep the back control in the header, clear of the two auth actions below.
@@ -1109,6 +1183,7 @@ class Interface:
 
     def _show_main_menu(self) -> None:
         self.title["text"] = "DEATH RACES"
+        self._set_leaderboard_visible(False)
         self.title.setPos(0, 0, 0.48)
         self.back_button.setPos(-0.38, 0, -0.60)
         self.back_button.setScale(0.75)
@@ -1169,6 +1244,7 @@ class Interface:
             )
 
     def start_single_player(self) -> None:
+        self._set_leaderboard_visible(False)
         self.room_ready = False
         self.race_started = False
         self.race_ready_sent = False
@@ -1198,6 +1274,7 @@ class Interface:
         self.race_leave_button.show()
         self.race_ready_button.show()
         self._set_dashboard_visible(True)
+        self._set_leaderboard_visible(True)
 
     def _return_to_room_lobby(self, status: str) -> None:
         self.game.gameplay_active = False
@@ -1206,6 +1283,7 @@ class Interface:
         self.race_leave_button.hide()
         self.race_ready_button.hide()
         self._set_dashboard_visible(False)
+        self._set_leaderboard_visible(False)
         self.frame.show()
         self.title["text"] = "ROOM LOBBY"
         self.status["text"] = status
@@ -1388,6 +1466,8 @@ class Interface:
                 return
             self.network.disconnect(timeout=0)
         self.network = NetworkClient(self._endpoint, auth_token=self._access_token)
+        self._leaderboard_profiles.clear()
+        self._refresh_leaderboard()
         self._action_pending = request["action"]
         self._first_message = request
         self.room_id = request.get("room_id")
@@ -1404,6 +1484,7 @@ class Interface:
         self.game.gameplay_active = False
         self.game.render.hide()
         self._set_dashboard_visible(False)
+        self._set_leaderboard_visible(False)
         self.frame.show()
         self.title["text"] = "ROOM LOBBY"
         self._set_visible(self.single_button, False)
@@ -1461,6 +1542,7 @@ class Interface:
                     continue
                 self.room_id = room_id
                 self.player_id = player_id
+                self._apply_leaderboard_profiles(message.get("players"))
                 self._set_room_waiting()
             elif event_type == "ROOM_JOINED":
                 room_id = message.get("room_id")
@@ -1478,6 +1560,7 @@ class Interface:
                     continue
                 self.room_id = room_id
                 self.player_id = player_id
+                self._apply_leaderboard_profiles(message.get("players"))
                 self.room_ready = message.get("state") == "READY"
                 if self.room_ready:
                     self.race_started = False
@@ -1492,6 +1575,8 @@ class Interface:
                 joined_player_id = message.get("player_id")
                 if not isinstance(joined_player_id, str) or joined_player_id == self.player_id:
                     continue
+                profile = message.get("profile")
+                self._apply_leaderboard_profiles([profile])
                 self.room_id = str(message.get("room_id", self.room_id or ""))
                 self.room_ready = message.get("state") == "READY"
                 self.race_started = False
@@ -1507,6 +1592,8 @@ class Interface:
             elif event_type == "PLAYER_LEFT":
                 left_player_id = message.get("player_id")
                 if isinstance(left_player_id, str) and left_player_id != self.player_id:
+                    self._leaderboard_profiles.pop(left_player_id, None)
+                    self._refresh_leaderboard()
                     self._publish_game_event("PLAYER_LEFT", player_id=left_player_id)
                 self.room_ready = False
                 if not self.race_over:
@@ -1552,6 +1639,7 @@ class Interface:
                     self.game._spawn_oil_puddle(
                         Vec3(message.get("x", 0.0), message.get("y", 0.0), message.get("z", 0.0)))
             elif event_type in {"RACE_FINISHED", "RACE_ABORTED"}:
+                self._apply_leaderboard_profiles(message.get("players"))
                 winner_id = message.get("winner_id")
                 if event_type == "RACE_ABORTED":
                     self.race_started = False
