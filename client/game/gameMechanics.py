@@ -197,6 +197,10 @@ class GameMechanics(ShowBase):
         self._state_send_elapsed = 0.0
         self._state_send_interval = 1.0 / 25.0
         self._pending_starter_jerk = False
+        self._local_server_position: Vec3 | None = None
+        self._local_server_heading: float | None = None
+        self._off_track_candidate_time = 0.0
+        self._on_track_candidate_time = 0.0
         self.render.hide()
 
         self.taskMgr.add(self.game_loop, "GameLoopTask")
@@ -585,8 +589,20 @@ class GameMechanics(ShowBase):
         self._poll_input()
         dt = self.clock.getDt()
 
+        self._smooth_local_server_pose(dt)
+
         pos = self.player.get_pos()
-        self.player.is_off_track = not self.interface.is_on_track(pos.getX(), pos.getY())
+        detected_off_track = not self.interface.is_on_track(pos.getX(), pos.getY())
+        if detected_off_track:
+            self._off_track_candidate_time += dt
+            self._on_track_candidate_time = 0.0
+            if self._off_track_candidate_time >= 0.15:
+                self.player.is_off_track = True
+        else:
+            self._on_track_candidate_time += dt
+            self._off_track_candidate_time = 0.0
+            if self._on_track_candidate_time >= 0.25:
+                self.player.is_off_track = False
 
         if not self.interface.room_ready and not self.interface.race_over:
             self.player.movement(self.key_map, dt)
@@ -644,9 +660,11 @@ class GameMechanics(ShowBase):
                 if not isinstance(player_id, str) or not isinstance(state, dict):
                     continue
                 if player_id == self.interface.player_id:
-                    # Reconcile the local visual to the authoritative server result.
-                    self.player.model.setPos(state["x"], state["y"], state["z"])
-                    self.player.model.setH(state["heading"])
+                    # Keep server snapshots as interpolation targets to avoid visible snaps.
+                    self._local_server_position = Vec3(
+                        state["x"], state["y"], state["z"]
+                    )
+                    self._local_server_heading = float(state["heading"])
                     self.player.speed = state["speed"]
                     if isinstance(state.get("engine_on"), bool):
                         self.player.engine_on = state["engine_on"]
@@ -686,6 +704,18 @@ class GameMechanics(ShowBase):
     def _update_remote_cars(self, dt: float) -> None:
         for remote_car in self.remote_cars.values():
             remote_car.update(dt)
+
+    def _smooth_local_server_pose(self, dt: float) -> None:
+        """Ease the local car toward server snapshots instead of snapping at 25 Hz."""
+        if self._local_server_position is None or self._local_server_heading is None:
+            return
+        alpha = 1.0 - math.exp(-18.0 * max(0.0, dt))
+        current = self.player.model.getPos(self.render)
+        target = self._local_server_position
+        self.player.model.setPos(self.render, current + (target - current) * alpha)
+        current_heading = self.player.model.getH(self.render)
+        delta = (self._local_server_heading - current_heading + 180.0) % 360.0 - 180.0
+        self.player.model.setH(self.render, current_heading + delta * alpha)
 
     def _send_local_car_state(self, dt: float) -> None:
         if not self.interface.room_ready or not self.interface.race_started:

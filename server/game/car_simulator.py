@@ -71,6 +71,12 @@ class CarSimulator:
         self.engine_on = controls.get("engine_on", self.engine_on) is True
         was_off_track = self.is_off_track
         self.is_off_track = controls.get("off_track", False) is True
+        if not self.is_off_track:
+            # Continuously retain the latest server-confirmed on-track pose.
+            # This makes recovery land beside the departure point, not at finish.
+            self.checkpoint_x = self.x
+            self.checkpoint_y = self.y
+            self.checkpoint_heading = self.heading
         if self.is_off_track:
             self.off_track_timer += dt
             # Cut the engine once on the transition, then let the driver restart.
@@ -160,6 +166,33 @@ class CarSimulator:
         from shared.track_constants import CAR_ROOT_GROUND_OFFSET, TRACK_SURFACE_Z
         self.z = TRACK_SURFACE_Z + CAR_ROOT_GROUND_OFFSET + self.jump_offset
         return self.snapshot()
+
+    def resolve_collision(self, other: "CarSimulator", radius: float = 2.4) -> bool:
+        """Separate overlapping cars and exchange part of their normal velocity."""
+        dx, dy = other.x - self.x, other.y - self.y
+        distance = math.hypot(dx, dy)
+        if distance >= radius:
+            return False
+        if distance < 1e-6:
+            dx, dy, distance = 1.0, 0.0, 1.0
+        nx, ny = dx / distance, dy / distance
+        correction = (radius - distance) * 0.5
+        self.x -= nx * correction
+        self.y -= ny * correction
+        other.x += nx * correction
+        other.y += ny * correction
+
+        relative_normal_speed = (
+            (other.velocity_x - self.velocity_x) * nx
+            + (other.velocity_y - self.velocity_y) * ny
+        )
+        if relative_normal_speed < 0.0:
+            impulse = -0.65 * relative_normal_speed * 0.5
+            self.velocity_x -= impulse * nx
+            self.velocity_y -= impulse * ny
+            other.velocity_x += impulse * nx
+            other.velocity_y += impulse * ny
+        return True
 
     def use_ability(self, ability: str) -> dict[str, Any] | None:
         """Apply one validated ability to authoritative car state."""

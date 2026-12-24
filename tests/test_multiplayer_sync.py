@@ -224,6 +224,23 @@ class CarSimulatorTest(unittest.TestCase):
         state = car.update({"off_track": True, "engine_on": True}, 0.1)
         self.assertTrue(state["engine_on"])
 
+    def test_car_collision_separates_both_authoritative_simulators(self) -> None:
+        first = CarSimulator(x=0.0, y=0.0, velocity_x=1.0)
+        second = CarSimulator(x=1.0, y=0.0, velocity_x=-1.0)
+        self.assertTrue(first.resolve_collision(second))
+        self.assertGreaterEqual(second.x - first.x, 2.4 - 1e-6)
+        self.assertLess(first.velocity_x, 1.0)
+        self.assertGreater(second.velocity_x, -1.0)
+
+    def test_off_track_recovery_checkpoint_tracks_latest_safe_pose(self) -> None:
+        car = CarSimulator(x=8.0, y=4.0, heading=20.0)
+        car.update({"off_track": False}, 0.05)
+        self.assertEqual((car.checkpoint_x, car.checkpoint_y), (8.0, 4.0))
+        car.x, car.y = 90.0, 90.0
+        for _ in range(51):
+            state = car.update({"off_track": True}, 0.1)
+        self.assertEqual((state["x"], state["y"]), (8.0, 4.0))
+
 
 class RaceSessionTest(unittest.TestCase):
     @staticmethod

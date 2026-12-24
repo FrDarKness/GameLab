@@ -246,12 +246,18 @@ async def _receive_room_messages(
             now = time.monotonic()
             dt = now - room.car_tick_times.get(player_id, now)
             room.car_tick_times[player_id] = now
-            state = room.cars[player_id].update(controls, dt)
-            # Broadcast authoritative snapshots to both the driver and opponent.
-            await _broadcast(list(room.players.items()), {
+            car = room.cars[player_id]
+            state = car.update(controls, dt)
+            collision_ids = [player_id]
+            for other_id, other_car in room.cars.items():
+                if other_id != player_id and car.resolve_collision(other_car):
+                    collision_ids.append(other_id)
+            # A collision changes both authoritative poses, so relay both together.
+            for changed_id in collision_ids:
+                await _broadcast(list(room.players.items()), {
                     "type": "CAR_STATE",
-                    "player_id": player_id,
-                    "state": state,
+                    "player_id": changed_id,
+                    "state": room.cars[changed_id].snapshot(),
                 })
             race_event = room.race_session.update_position(
                 player_id, room.cars[player_id].x, room.cars[player_id].y
