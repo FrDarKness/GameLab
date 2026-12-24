@@ -16,11 +16,17 @@ CAR_SPAWN_Z = TRACK_SURFACE_Z + CAR_ROOT_GROUND_OFFSET
 
 # These same named centers drive server lap progress and the client minimap.
 RACE_START_CENTER = (0.0, 0.0)
+# These centers were sampled from the actual Map.glb road mesh in Panda world XY.
+# Keep the order as the car follows the lap from the start: northwest bend,
+# lower return straight, then upper return straight.
 TRACK_ROUTE_CHECKPOINTS: tuple[tuple[str, float, float], ...] = (
-    ("southwest", -560.0, -330.0),
-    ("lower_track", -355.0, -1550.0),
-    ("east_slope", -35.0, -900.0),
+    ("northwest_bend", -1092.5, -500.0),
+    ("lower_diagonal", -662.5, -3000.0),
+    ("upper_diagonal", 342.5, -1000.0),
 )
+# The sampled road is about 35–45 world units wide here; 60 leaves room for
+# the car width and small driving drift while keeping the route zones distinct.
+TRACK_CHECKPOINT_RADIUS = 60.0
 
 # Fixed recovery pads sampled on the middle of the shipped Map.glb road.
 # Heading follows the direction of travel at each pad; used by both client and server.
