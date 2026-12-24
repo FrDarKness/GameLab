@@ -210,18 +210,23 @@ class CarSimulatorTest(unittest.TestCase):
         )
         state = car.update({"off_track": True, "engine_on": True}, 0.1)
         self.assertFalse(state["engine_on"])
-        for _ in range(50):
+        for _ in range(60):
             state = car.update({"off_track": True, "engine_on": False}, 0.1)
+            if state["recovered"]:
+                break
         self.assertEqual((state["x"], state["y"], state["heading"]), (12.0, -4.0, 90.0))
         self.assertFalse(state["is_off_track"])
+        self.assertTrue(state["recovered"])
         state = car.update({"off_track": False, "engine_on": True, "gear": 1}, 0.1)
         self.assertTrue(state["engine_on"])
 
-    def test_off_track_cuts_engine_once_and_allows_restart_before_respawn(self) -> None:
+    def test_off_track_locks_engine_until_car_returns_to_track(self) -> None:
         car = CarSimulator(engine_on=True, checkpoint_x=1.0, checkpoint_y=2.0)
         state = car.update({"off_track": True, "engine_on": True}, 0.1)
         self.assertFalse(state["engine_on"])
         state = car.update({"off_track": True, "engine_on": True}, 0.1)
+        self.assertFalse(state["engine_on"])
+        state = car.update({"off_track": False, "engine_on": True}, 0.1)
         self.assertTrue(state["engine_on"])
 
     def test_car_collision_separates_both_authoritative_simulators(self) -> None:
@@ -232,14 +237,16 @@ class CarSimulatorTest(unittest.TestCase):
         self.assertLess(first.velocity_x, 1.0)
         self.assertGreater(second.velocity_x, -1.0)
 
-    def test_off_track_recovery_checkpoint_tracks_latest_safe_pose(self) -> None:
+    def test_off_track_recovery_uses_fixed_center_of_road_checkpoint(self) -> None:
         car = CarSimulator(x=8.0, y=4.0, heading=20.0)
         car.update({"off_track": False}, 0.05)
-        self.assertEqual((car.checkpoint_x, car.checkpoint_y), (8.0, 4.0))
+        self.assertEqual((car.checkpoint_x, car.checkpoint_y), (0.0, 0.0))
         car.x, car.y = 90.0, 90.0
-        for _ in range(51):
+        for _ in range(60):
             state = car.update({"off_track": True}, 0.1)
-        self.assertEqual((state["x"], state["y"]), (8.0, 4.0))
+            if state["recovered"]:
+                break
+        self.assertEqual((state["x"], state["y"]), (0.0, 0.0))
 
 
 class RaceSessionTest(unittest.TestCase):
@@ -276,7 +283,7 @@ class RaceSessionTest(unittest.TestCase):
         self._cross(race, "p1", (1, 0), (-1, 0))
         return self._cross(race, "p1", (-1, -1), (-1, 1))[-1]
 
-    def test_requires_ordered_checkpoints_and_finishes_after_five_laps(self) -> None:
+    def test_requires_ordered_checkpoints_and_finishes_after_three_laps(self) -> None:
         race = self._new_race()
         # Repeated start/finish line crossings alone must never count a lap.
         for _ in range(6):
@@ -288,7 +295,7 @@ class RaceSessionTest(unittest.TestCase):
             result = self._complete_lap(race)
             self.assertEqual(result["type"], "LAP_COMPLETED")
             self.assertEqual(result["lap"], expected_lap)
-        self.assertEqual(race.laps["p1"], 4)
+        self.assertEqual(race.laps["p1"], 2)
         result = self._complete_lap(race)
         self.assertEqual(result["type"], "RACE_FINISHED")
         self.assertEqual(result["winner_id"], "p1")

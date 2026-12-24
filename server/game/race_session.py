@@ -23,7 +23,7 @@ class RacePhase(str, Enum):
 class RaceSession:
     """Track readiness, ordered checkpoints, laps, disconnects, and one race result."""
 
-    LAPS_TO_FINISH = 5
+    LAPS_TO_FINISH = 3
 
     def __init__(
         self,

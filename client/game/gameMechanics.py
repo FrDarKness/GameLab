@@ -45,6 +45,7 @@ from shared.track_constants import (
     CAR_SPAWN_X,
     CAR_SPAWN_Y,
     CAR_SPAWN_Z,
+    TRACK_RECOVERY_POINTS,
 )
 
 
@@ -209,7 +210,6 @@ class GameMechanics(ShowBase):
 
     def _on_window_event(self, window) -> None:
         super().windowEvent(window)
-
         if window is None or not window.hasSize():
             return
 
@@ -232,6 +232,32 @@ class GameMechanics(ShowBase):
 
         if hasattr(self, "interface") and self.interface is not None:
             self.interface.update_layout(aspect_ratio)
+
+    def reset_car_for_race(self, state: dict[str, Any] | None = None) -> None:
+        """Reset local controls and effects using the server's fresh spawn snapshot."""
+        if state is None:
+            pos = Vec3(CAR_SPAWN_X, CAR_SPAWN_Y, CAR_SPAWN_Z)
+            heading = CAR_SPAWN_HEADING
+        else:
+            pos = Vec3(state["x"], state["y"], state["z"])
+            heading = float(state["heading"])
+        self.player.reset_for_race(pos, heading)
+        self._local_server_position = Vec3(pos) if state is not None else None
+        self._local_server_heading = heading if state is not None else None
+        self._off_track_candidate_time = 0.0
+        self._on_track_candidate_time = 0.0
+        self._off_track_notice_elapsed = 0.0
+        self._state_send_elapsed = 0.0
+        self._pending_starter_jerk = False
+        for control in ("forward", "backward", "left", "right", "handbrake", "clutch"):
+            self.key_map[control] = False
+        self._ability_lap = 0
+        self._ability_sector = 0
+        self._was_on_finish_line = True
+        for puddle in self.oil_puddles:
+            puddle["node"].removeNode()
+        self.oil_puddles.clear()
+        self.interface.off_track_label.hide()
 
     def _on_panda_button_down(self, button: str) -> None:
         if self.input_diagnostics:
@@ -416,45 +442,20 @@ class GameMechanics(ShowBase):
         self.oil_puddles.append({"node": node, "pos": Vec3(pos), "ttl": 5.0})
 
     def _update_abilities_and_hazards(self, dt: float) -> None:
-        if not self.player.is_off_track and not self.player.is_airborne:
-            dist_from_last = (self.player.get_pos() - self.player.last_checkpoint_pos).length()
-            if dist_from_last >= 15.0:
-                pos = self.player.get_pos()
-                px, py = pos.getX(), pos.getY()
-                safe_margin = 2.5
-                if (
-                        self.interface.is_on_track(px + safe_margin, py)
-                        and self.interface.is_on_track(px - safe_margin, py)
-                        and self.interface.is_on_track(px, py + safe_margin)
-                        and self.interface.is_on_track(px, py - safe_margin)
-                ):
-                    right_vec = self.render.getRelativeVector(self.player.model, Vec3(1, 0, 0))
-                    right_vec.setZ(0)
-                    if right_vec.length_squared() > 0.0001:
-                        right_vec.normalize()
-                        rx, ry = right_vec.getX(), right_vec.getY()
-
-                        dist_right = 0.0
-                        for step in range(1, 51):
-                            d = step * 0.5
-                            if not self.interface.is_on_track(px + rx * d, py + ry * d):
-                                break
-                            dist_right = d
-
-                        dist_left = 0.0
-                        for step in range(1, 51):
-                            d = step * 0.5
-                            if not self.interface.is_on_track(px - rx * d, py - ry * d):
-                                break
-                            dist_left = d
-
-                        center_shift = (dist_right - dist_left) * 0.5
-                        center_pos = Vec3(px + rx * center_shift, py + ry * center_shift, pos.getZ())
-                    else:
-                        center_pos = Vec3(pos)
-
-                    self.player.last_checkpoint_pos = center_pos
-                    self.player.last_checkpoint_heading = self.player.model.getH()
+        if (
+            not self.player.is_off_track
+            and self._off_track_candidate_time == 0.0
+            and not self.player.is_airborne
+        ):
+            pos = self.player.get_pos()
+            checkpoint_x, checkpoint_y, checkpoint_heading = min(
+                TRACK_RECOVERY_POINTS,
+                key=lambda point: (pos.getX() - point[0]) ** 2 + (pos.getY() - point[1]) ** 2,
+            )
+            self.player.last_checkpoint_pos = Vec3(
+                checkpoint_x, checkpoint_y, CAR_SPAWN_Z
+            )
+            self.player.last_checkpoint_heading = checkpoint_heading
 
         # A server snapshot can briefly clear the flag while local track detection
         # is still confirming the exit. Keep the warning driven by either source.
@@ -675,6 +676,17 @@ class GameMechanics(ShowBase):
                         state["x"], state["y"], state["z"]
                     )
                     self._local_server_heading = float(state["heading"])
+                    if state.get("recovered") is True:
+                        # Recovery is a deliberate teleport, so snap once and clear the
+                        # local exit debounce before the next controls packet is sent.
+                        self.player.model.setPos(self._local_server_position)
+                        self.player.model.setH(self._local_server_heading)
+                        self.player.is_off_track = False
+                        self.player.off_track_timer = 0.0
+                        self._off_track_candidate_time = 0.0
+                        self._on_track_candidate_time = 0.0
+                        self._off_track_notice_elapsed = 0.0
+                        self.interface.off_track_label.hide()
                     self.player.speed = state["speed"]
                     if isinstance(state.get("engine_on"), bool):
                         self.player.engine_on = state["engine_on"]

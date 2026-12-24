@@ -1,6 +1,13 @@
 from panda3d.core import Vec3
 import sys
 import math
+from shared.track_constants import (
+    ENGINE_COOLING_OFF_RATE,
+    ENGINE_COOLING_ON_RATE,
+    ENGINE_HEAT_BASE_RATE,
+    ENGINE_HEAT_SPEED_RATE,
+    ENGINE_NITRO_HEAT_RATE,
+)
 
 
 class Character:
@@ -262,6 +269,28 @@ class Character:
         if self.tire_sound is not None and self.tire_sound.status() == self.tire_sound.PLAYING:
             self.tire_sound.stop()
 
+    def reset_for_race(self, pos: Vec3, heading: float) -> None:
+        """Clear transient driving state and place the car at its new race spawn."""
+        self.model.setPos(pos)
+        self.model.setH(heading)
+        self.speed = 0.0
+        self.velocity_vec = Vec3(0, 0, 0)
+        self.engine_on = False
+        self.gear = 0
+        self._starter_jerk_timer = 0.0
+        self._last_engine_toggle_time = 0.0
+        self.steer_angle = 0.0
+        self.yaw_rate = 0.0
+        self.visual_roll = 0.0
+        self.visual_pitch = 0.0
+        self.is_off_track = False
+        self.off_track_timer = 0.0
+        self.overheat_level = 0.0
+        self.is_overheated = False
+        self.reset_abilities()
+        self.last_checkpoint_pos = Vec3(pos)
+        self.last_checkpoint_heading = heading
+
     def mouse_look(self, key_map: dict[str, bool], dt: float) -> None:
         if not key_map["rmb"]:
             return_speed = min(1.0, 8.0 * dt)
@@ -336,9 +365,9 @@ class Character:
         is_throttling = (self.engine_on and key_map.get("forward", False)) or self.nitro_timer > 0.0
         if is_throttling:
             speed_factor = min(1.0, abs(self.speed) / self.max_gear_speed)
-            heat_rate = 0.25 + speed_factor * 2.0
+            heat_rate = ENGINE_HEAT_BASE_RATE + speed_factor * ENGINE_HEAT_SPEED_RATE
             if self.nitro_timer > 0.0:
-                heat_rate += 16.0  # Нитро очень быстро греет двигатель
+                heat_rate += ENGINE_NITRO_HEAT_RATE
             self.overheat_level = min(100.0, self.overheat_level + heat_rate * dt)
             if self.overheat_level >= 100.0:
                 self.overheat_level = 100.0
@@ -347,7 +376,7 @@ class Character:
                 self.nitro_timer = 0.0
                 self.nitro_fx.hide()
         else:
-            cool_rate = 5.5 if not self.engine_on else 4.0
+            cool_rate = ENGINE_COOLING_OFF_RATE if not self.engine_on else ENGINE_COOLING_ON_RATE
             self.overheat_level = max(0.0, self.overheat_level - cool_rate * dt)
             if self.is_overheated and self.overheat_level <= 30.0:
                 self.is_overheated = False

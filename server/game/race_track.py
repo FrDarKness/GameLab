@@ -15,12 +15,12 @@ class CheckpointGate:
     half_width: float
 
 
-# The replacement GLB is one closed, narrow road loop. These world-space gates
-# follow its start straight and three visible course sections; the server uses
-# them in sequence so a player cannot claim laps by sending a lap message.
+# Gate centers were checked against the road surface in the shipped Map.glb.
+# Keeping each one on the asphalt avoids a valid driver waiting for an
+# unreachable checkpoint before the server will count the lap.
 START_GATE = CheckpointGate("start", 0.0, 0.0, -1.0, 0.0, 35.0)
 TRACK_CHECKPOINTS = (
-    CheckpointGate("southwest", -575.0, -330.0, 0.0, -1.0, 55.0),
-    CheckpointGate("north", -250.0, -1900.0, 1.0, 0.0, 55.0),
-    CheckpointGate("east_slope", 100.0, -900.0, 0.57, 0.82, 65.0),
+    CheckpointGate("southwest", -560.0, -330.0, 0.0, -1.0, 55.0),
+    CheckpointGate("lower_track", -355.0, -1550.0, 0.0, -1.0, 55.0),
+    CheckpointGate("east_slope", -35.0, -900.0, 0.57, 0.82, 55.0),
 )

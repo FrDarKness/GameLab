@@ -13,3 +13,23 @@ CAR_SPAWN_HEADING = 90.0
 # 0.005383 below its root. This places the tires on the map's Z=2 surface.
 CAR_ROOT_GROUND_OFFSET = 0.005383
 CAR_SPAWN_Z = TRACK_SURFACE_Z + CAR_ROOT_GROUND_OFFSET
+
+# Fixed recovery pads sampled on the middle of the shipped Map.glb road.
+# Heading follows the direction of travel at each pad; used by both client and server.
+TRACK_RECOVERY_POINTS: tuple[tuple[float, float, float], ...] = (
+    (-400.0, 0.0, 90.0),
+    (-200.0, 0.0, 90.0),
+    (0.0, 0.0, 90.0),
+    (-560.0, -330.0, 180.0),
+    (-280.0, -900.0, 180.0),
+    (-355.0, -1550.0, 180.0),
+    (-245.0, -2050.0, 90.0),
+    (-35.0, -900.0, 325.0),
+)
+
+# Shared thermal tuning keeps the local and authoritative car simulations aligned.
+ENGINE_HEAT_BASE_RATE = 0.20
+ENGINE_HEAT_SPEED_RATE = 1.6
+ENGINE_NITRO_HEAT_RATE = 14.0
+ENGINE_COOLING_ON_RATE = 5.0
+ENGINE_COOLING_OFF_RATE = 6.5

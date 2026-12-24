@@ -58,7 +58,12 @@ async def _run_race_countdown(room_id: str, room: Room) -> None:
     if current is not room or not room.start_race():
         return
     await _broadcast(list(room.players.items()), {
-        "type": "RACE_STARTED", "state": room.state.value,
+        "type": "RACE_STARTED",
+        "state": room.state.value,
+        "cars": [
+            {"player_id": player_id, "state": car.snapshot()}
+            for player_id, car in room.cars.items()
+        ],
     })
 
 

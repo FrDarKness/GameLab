@@ -6,7 +6,15 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
-from shared.track_constants import CAR_SPAWN_Z
+from shared.track_constants import (
+    CAR_SPAWN_Z,
+    ENGINE_COOLING_OFF_RATE,
+    ENGINE_COOLING_ON_RATE,
+    ENGINE_HEAT_BASE_RATE,
+    ENGINE_HEAT_SPEED_RATE,
+    ENGINE_NITRO_HEAT_RATE,
+    TRACK_RECOVERY_POINTS,
+)
 
 
 @dataclass
@@ -38,6 +46,7 @@ class CarSimulator:
     checkpoint_x: float = 0.0
     checkpoint_y: float = 0.0
     checkpoint_heading: float = 0.0
+    just_recovered: bool = False
 
     GEAR_SPECS = {
         -1: (-15.0, 0.8), 0: (0.0, 0.0), 1: (30.0, 1.5),
@@ -60,11 +69,13 @@ class CarSimulator:
             "is_overheated": self.is_overheated,
             "nitro_timer": self.nitro_timer,
             "spikes_timer": self.spikes_timer,
+            "recovered": self.just_recovered,
         }
 
     def update(self, controls: dict[str, Any], dt: float) -> dict[str, Any]:
         """Advance authoritative motion, clamping large frame gaps to limit jumps."""
         dt = min(max(dt, 0.0), 0.1)
+        self.just_recovered = False
         gear = controls.get("gear", self.gear)
         if isinstance(gear, int) and not isinstance(gear, bool) and gear in self.GEAR_SPECS:
             self.gear = gear
@@ -76,11 +87,14 @@ class CarSimulator:
             self.starter_jerk_timer = 0.0
         else:
             self.engine_on = controls.get("engine_on", self.engine_on) is True
-            # Continuously retain the latest server-confirmed on-track pose.
-            # This makes recovery land beside the departure point, not at finish.
-            self.checkpoint_x = self.x
-            self.checkpoint_y = self.y
-            self.checkpoint_heading = self.heading
+            # Select one of the shared center-of-road pads while still on asphalt.
+            recovery_x, recovery_y, recovery_heading = min(
+                TRACK_RECOVERY_POINTS,
+                key=lambda point: (self.x - point[0]) ** 2 + (self.y - point[1]) ** 2,
+            )
+            self.checkpoint_x = recovery_x
+            self.checkpoint_y = recovery_y
+            self.checkpoint_heading = recovery_heading
         if self.is_off_track:
             self.off_track_timer += dt
             # Cut the engine once on the transition, then let the driver restart.
@@ -93,6 +107,7 @@ class CarSimulator:
                 self.speed = self.velocity_x = self.velocity_y = 0.0
                 self.is_off_track = False
                 self.off_track_timer = 0.0
+                self.just_recovered = True
         else:
             self.off_track_timer = 0.0
         if self.is_overheated and self.overheat_level > 30.0:
@@ -101,13 +116,17 @@ class CarSimulator:
             self.coolant_timer = max(0.0, self.coolant_timer - dt)
             self.overheat_level = 0.0
             self.is_overheated = False
-        elif self.engine_on and controls.get("forward") is True:
-            self.overheat_level = min(100.0, self.overheat_level + (0.25 + min(1.0, abs(self.speed) / 140.0) * 2.0) * dt)
+        elif (self.engine_on and controls.get("forward") is True) or self.nitro_timer > 0.0:
+            heat_rate = ENGINE_HEAT_BASE_RATE + min(1.0, abs(self.speed) / 140.0) * ENGINE_HEAT_SPEED_RATE
+            if self.nitro_timer > 0.0:
+                heat_rate += ENGINE_NITRO_HEAT_RATE
+            self.overheat_level = min(100.0, self.overheat_level + heat_rate * dt)
             if self.overheat_level >= 100.0:
                 self.engine_on = False
                 self.is_overheated = True
         else:
-            self.overheat_level = max(0.0, self.overheat_level - (5.5 if not self.engine_on else 4.0) * dt)
+            cooling_rate = ENGINE_COOLING_OFF_RATE if not self.engine_on else ENGINE_COOLING_ON_RATE
+            self.overheat_level = max(0.0, self.overheat_level - cooling_rate * dt)
             if self.is_overheated and self.overheat_level <= 30.0:
                 self.is_overheated = False
         if controls.get("starter_jerk") is True and not self.is_off_track:

@@ -27,7 +27,7 @@ from panda3d.core import (
 from client.network import AccountAuthClient, ConnectionStatus, NetworkClient
 
 logger = logging.getLogger(__name__)
-TOTAL_RACE_LAPS = 5
+TOTAL_RACE_LAPS = 3
 
 
 # noinspection PyArgumentList
@@ -274,7 +274,7 @@ class Interface:
         self._build_minimap()
         self.score_label = DirectLabel(
             parent=game.aspect2d,
-            text="LAPS: 0/5",
+            text=f"LAPS: 0/{TOTAL_RACE_LAPS}",
             text_fg=(1.0, 0.88, 0.25, 1.0),
             text_scale=0.052,
             frameColor=(0.025, 0.045, 0.075, 0.85),
@@ -950,7 +950,7 @@ class Interface:
         self.gear_label["text"] = f"{gear_text} [C]" if clutch else gear_text
 
     def update_score(self, score: int) -> None:
-        self.score_label["text"] = f"LAPS: {score}/5"
+        self.score_label["text"] = f"LAPS: {score}/{TOTAL_RACE_LAPS}"
 
     def _build_ability_ui(self) -> None:
         self.ability_slot_frame = DirectFrame(
@@ -1305,6 +1305,7 @@ class Interface:
         self.race_started = False
         self.race_ready_sent = False
         self.race_over = False
+        self.game.reset_car_for_race()
         self.update_score(0)
         self.ability_system.reset()
         self._reset_ability_slot_ui()
@@ -1459,7 +1460,7 @@ class Interface:
             if not math.isfinite(numeric_value) or abs(numeric_value) > 1_000_000:
                 return None
             state[field] = numeric_value
-        for field in ("engine_on", "is_off_track", "is_overheated"):
+        for field in ("engine_on", "is_off_track", "is_overheated", "recovered"):
             value = raw_state.get(field)
             if isinstance(value, bool):
                 state[field] = value
@@ -1690,6 +1691,20 @@ class Interface:
             elif event_type == "COUNTDOWN":
                 self.race_status["text"] = f"STARTING IN {message.get('seconds', '?')}"
             elif event_type == "RACE_STARTED":
+                # The server sends both clean spawn snapshots so a new race cannot
+                # inherit the previous gear, pose, heat, or ability state.
+                local_state = None
+                cars = message.get("cars")
+                if isinstance(cars, list):
+                    for car_entry in cars:
+                        if not isinstance(car_entry, dict):
+                            continue
+                        if car_entry.get("player_id") == self.player_id:
+                            local_state = self._validated_car_state(car_entry.get("state"))
+                            break
+                self.game.reset_car_for_race(local_state)
+                self.ability_system.reset()
+                self._reset_ability_slot_ui()
                 self.race_started = True
                 self.update_score(0)
                 self.offer_lap_abilities(0)
