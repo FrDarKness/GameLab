@@ -76,16 +76,10 @@ class Character:
             self.model.setPos(pos)
             self.model.setH(heading)
 
-            # Car.glb is already upright in Panda coordinates, with its nose
-            # along local +Y; rotating it here would stand the car on its side.
-            # Keep the platform axis correction on the child so body lean in
-            # movement() can change the wrapper without cancelling that fix.
             self.visual_model = self.model.attachNewNode("vehicle_visual_root")
             self.vehicle_model = base.loader.loadModel("models/car/source/Car.glb")
             self.vehicle_model.reparentTo(self.visual_model)
-            if sys.platform == "win32":
-                # Windows loads the car nose-down; pitch it onto the XY road
-                # plane before the root heading steers it around the track.
+            if sys.platform != "win32":
                 self.vehicle_model.setP(90)
             self._init_ability_visuals()
         except OSError:
