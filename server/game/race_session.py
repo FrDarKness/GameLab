@@ -96,7 +96,10 @@ class RaceSession:
         checkpoint_index = self._checkpoint_index[player_id]
         if checkpoint_index < len(self.checkpoint_gates):
             gate = self.checkpoint_gates[checkpoint_index]
-            if self._crossed_forward(previous, current, gate):
+            # Checkpoints are ordered road zones, not narrow directional gates.
+            # This tolerates steering drift and small coordinate differences while
+            # still requiring the server-simulated car to visit each point in order.
+            if self._segment_reaches_checkpoint(previous, current, gate):
                 self._checkpoint_index[player_id] += 1
                 return {"type": "CHECKPOINT", "checkpoint": gate.name,
                         "lap": self.laps[player_id], "next_checkpoint": self._next_checkpoint(player_id)}
@@ -158,6 +161,27 @@ class RaceSession:
         crossing_y = previous[1] + (current[1] - previous[1]) * ratio
         lateral = -(crossing_x - gate.x) * gate.normal_y + (crossing_y - gate.y) * gate.normal_x
         return abs(lateral) <= gate.half_width
+
+    @staticmethod
+    def _segment_reaches_checkpoint(
+        previous: tuple[float, float], current: tuple[float, float], gate: CheckpointGate
+    ) -> bool:
+        """Return true when a server-tick movement segment enters a checkpoint zone."""
+        segment_x = current[0] - previous[0]
+        segment_y = current[1] - previous[1]
+        segment_length_sq = segment_x * segment_x + segment_y * segment_y
+        if segment_length_sq <= 1e-9:
+            closest_x, closest_y = previous
+        else:
+            progress = (
+                (gate.x - previous[0]) * segment_x
+                + (gate.y - previous[1]) * segment_y
+            ) / segment_length_sq
+            progress = max(0.0, min(1.0, progress))
+            closest_x = previous[0] + segment_x * progress
+            closest_y = previous[1] + segment_y * progress
+        distance_sq = (closest_x - gate.x) ** 2 + (closest_y - gate.y) ** 2
+        return distance_sq <= gate.half_width ** 2
 
     def _finish(self, winner_id: str, reason: str) -> None:
         self.phase = RacePhase.FINISHED

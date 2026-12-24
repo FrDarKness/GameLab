@@ -342,6 +342,34 @@ class RaceSessionTest(unittest.TestCase):
                 self.assertEqual(result["type"], "RACE_FINISHED")
                 self.assertEqual(result["winner_id"], "p1")
 
+    def test_imported_track_checkpoint_zones_count_lap_without_gate_heading_match(self) -> None:
+        race = RaceSession()
+        race.add_player("p1")
+        race.add_player("p2")
+        race.mark_ready("p1")
+        race.mark_ready("p2")
+        self.assertTrue(race.begin_countdown())
+        self.assertTrue(race.start({"p1": (15.0, -5.0), "p2": (15.0, 5.0)}))
+        self.assertEqual(race.update_position("p1", -1.0, -5.0)["type"], "LAP_STARTED")
+
+        for expected_lap in range(1, RaceSession.LAPS_TO_FINISH + 1):
+            for gate in TRACK_CHECKPOINTS:
+                # Enter the radius zone diagonally so checkpoint progress no longer
+                # depends on matching an approximate gate normal from the map.
+                result = race.update_position("p1", gate.x - 45.0, gate.y - 45.0)
+                if result is None:
+                    result = race.update_position("p1", gate.x + 45.0, gate.y + 45.0)
+                self.assertEqual(result["type"], "CHECKPOINT")
+
+            race.update_position("p1", 1.0, 0.0)
+            result = race.update_position("p1", -1.0, 0.0)
+            if expected_lap < RaceSession.LAPS_TO_FINISH:
+                self.assertEqual(result["type"], "LAP_COMPLETED")
+                self.assertEqual(result["lap"], expected_lap)
+            else:
+                self.assertEqual(result["type"], "RACE_FINISHED")
+                self.assertEqual(result["winner_id"], "p1")
+
 
 if __name__ == "__main__":
     unittest.main()
