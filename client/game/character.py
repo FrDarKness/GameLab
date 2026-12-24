@@ -215,6 +215,9 @@ class Character:
         self.spikes_fx.hide()
 
     def activate_nitro(self) -> None:
+        # Nitro must not bypass the off-track engine lock.
+        if self.is_off_track:
+            return
         self.nitro_timer = 3.5
         self.engine_on = True
         self.nitro_fx.show()
@@ -296,6 +299,12 @@ class Character:
         return False
 
     def toggle_engine(self) -> tuple[bool, bool]:
+        # Keep the engine locked until the car has returned to the track.
+        if self.is_off_track:
+            self.engine_on = False
+            self._starter_jerk_timer = 0.0
+            return False, False
+
         now = self.base.clock.getFrameTime()
         if now - self._last_engine_toggle_time < 0.25:
             return self.engine_on, False

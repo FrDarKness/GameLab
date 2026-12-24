@@ -27,6 +27,7 @@ from panda3d.core import (
 from client.network import AccountAuthClient, ConnectionStatus, NetworkClient
 
 logger = logging.getLogger(__name__)
+TOTAL_RACE_LAPS = 5
 
 
 # noinspection PyArgumentList
@@ -226,10 +227,45 @@ class Interface:
             command=self.send_ready,
             pos=(0.0, 0, 0.9),
         )
+        # A separate centered result panel keeps the winner and exit action clear.
+        self.race_result_frame = DirectFrame(
+            parent=game.aspect2d,
+            frameColor=(0.025, 0.045, 0.075, 0.96),
+            frameSize=(-0.72, 0.72, -0.32, 0.32),
+            pos=(0, 0, 0.08),
+        )
+        self.race_result_title = DirectLabel(
+            parent=self.race_result_frame,
+            text="ГОНКА ЗАВЕРШЕНА",
+            text_fg=(1.0, 0.92, 0.35, 1.0),
+            text_scale=0.075,
+            frameColor=(0, 0, 0, 0),
+            pos=(0, 0, 0.13),
+        )
+        self.race_result_detail = DirectLabel(
+            parent=self.race_result_frame,
+            text="",
+            text_fg=(1, 1, 1, 1),
+            text_scale=0.04,
+            frameColor=(0, 0, 0, 0),
+            pos=(0, 0, -0.015),
+        )
+        self.race_result_exit = DirectButton(
+            parent=self.race_result_frame,
+            text="ВЫЙТИ ИЗ ГОНКИ",
+            text_scale=0.036,
+            text_fg=(1, 1, 1, 1),
+            frameColor=(0.48, 0.12, 0.12, 0.98),
+            frameSize=(-0.32, 0.32, -0.07, 0.07),
+            command=self.leave_room,
+            pos=(0, 0, -0.19),
+        )
+        self.race_result_frame.hide()
         self.musicPlayer = MusicPlayer(game)
         self.race_status.hide()
         self.race_leave_button.hide()
         self.race_ready_button.hide()
+        self.race_result_frame.hide()
 
         self.ability_system = AbilitySystem()
         self._build_ability_ui()
@@ -791,10 +827,12 @@ class Interface:
             self.dashboard_root.show()
             self.minimap_root.show()
             self.ability_slot_frame.show()
+            # Multiplayer uses race_status for its lap count; keep the solo
+            # score label hidden there to avoid displaying the count twice.
             if self.room_ready or self.race_started:
-                self.score_label.show()
-            else:
                 self.score_label.hide()
+            else:
+                self.score_label.show()
         else:
             self.dashboard_root.hide()
             self.minimap_root.hide()
@@ -1020,6 +1058,10 @@ class Interface:
     def offer_lap_abilities(self, lap: int) -> None:
         if lap == self.ability_system.last_offered_lap:
             return
+        # A completed lap replaces the previous equipped item with this lap's pick.
+        self.ability_system.equipped = None
+        self.ability_system.is_used = False
+        self._reset_ability_slot_ui()
         choices = self.ability_system.roll_choices_for_lap(lap)
         for idx, ability in enumerate(choices):
             card = self.choice_cards[idx]
@@ -1284,6 +1326,7 @@ class Interface:
         self.game.render.show()
         self.frame.hide()
         self.race_status["text"] = f"READY 0/2  |  ROOM {self.room_id or ''}"
+        self.race_result_frame.hide()
         self.race_status.show()
         self.race_leave_button.show()
         self.race_ready_button.show()
@@ -1294,6 +1337,7 @@ class Interface:
         self.game.gameplay_active = False
         self.game.render.hide()
         self.race_status.hide()
+        self.race_result_frame.hide()
         self.race_leave_button.hide()
         self.race_ready_button.hide()
         self._set_dashboard_visible(False)
@@ -1522,6 +1566,7 @@ class Interface:
         self.room_entry["focus"] = 0
         self._set_keypad_visible(False)
         self.race_status.hide()
+        self.race_result_frame.hide()
         self.race_leave_button.hide()
         self._set_visible(self.leave_button, True)
 
@@ -1538,6 +1583,7 @@ class Interface:
         self.room_id = None
         self.player_id = None
         self.race_status.hide()
+        self.race_result_frame.hide()
         self.race_leave_button.hide()
         self.race_ready_button.hide()
         self.frame.show()
@@ -1649,7 +1695,7 @@ class Interface:
                 self.offer_lap_abilities(0)
                 if hasattr(self, "music_player"):
                     self.music_player.shuffle_and_start()
-                self.race_status["text"] = "GO!  |  LAP 0/5"
+                self.race_status["text"] = f"GO!  |  LAP 0/{TOTAL_RACE_LAPS}"
                 self.race_ready_button.hide()
             elif event_type in {"CHECKPOINT", "LAP_STARTED", "LAP_COMPLETED"}:
                 player_id = message.get("player_id")
@@ -1657,11 +1703,10 @@ class Interface:
                 if player_id == self.player_id:
                     if event_type in {"LAP_STARTED", "LAP_COMPLETED"}:
                         self.offer_lap_abilities(lap)
-                    self.update_score(lap)
                     if event_type == "CHECKPOINT":
-                        self.race_status["text"] = f"{message.get('checkpoint')}  |  LAP {lap}/3"
+                        self.race_status["text"] = f"{message.get('checkpoint')}  |  LAP {lap}/{TOTAL_RACE_LAPS}"
                     else:
-                        self.race_status["text"] = f"LAP {lap}/5  |  {message.get('next_checkpoint', '')}"
+                        self.race_status["text"] = f"LAP {lap}/{TOTAL_RACE_LAPS}  |  {message.get('next_checkpoint', '')}"
             elif event_type == "ABILITY_USED":
                 ability = message.get("ability")
                 player_id = message.get("player_id")
@@ -1687,19 +1732,23 @@ class Interface:
                     self.race_over = False
                     self._return_to_room_lobby("Race cancelled: player disconnected")
                     continue
-                elif message.get("reason") == "opponent_disconnected" and winner_id == self.player_id:
-                    result_text = "YOU WIN — OPPONENT DISCONNECTED"
-                elif winner_id == self.player_id:
-                    result_text = "YOU WIN!  |  5 LAPS COMPLETE"
+                winner_profile = self._leaderboard_profiles.get(winner_id)
+                winner_name = winner_profile[0] if winner_profile else "Player"
+                if message.get("reason") == "opponent_disconnected":
+                    result_text = f"{winner_name} ПОБЕДИЛ — СОПЕРНИК ОТКЛЮЧИЛСЯ"
                 elif isinstance(winner_id, str):
-                    result_text = "YOU LOSE  |  OPPONENT FINISHED"
+                    result_text = f"{winner_name} ПОБЕДИЛ!  |  {TOTAL_RACE_LAPS} КРУГОВ"
                 else:
-                    result_text = "RACE FINISHED"
+                    result_text = "ГОНКА ЗАВЕРШЕНА"
                 self.race_started = False
                 self.room_ready = False
                 self.race_over = True
-                self.race_status["text"] = result_text
+                self._set_dashboard_visible(False)
+                self.race_status.hide()
+                self.race_leave_button.hide()
                 self.race_ready_button.hide()
+                self.race_result_detail["text"] = result_text
+                self.race_result_frame.show()
             elif event_type == "ERROR":
                 self.status["text"] = str(message.get("detail", "Room request failed"))
                 self._action_pending = None

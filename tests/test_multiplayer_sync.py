@@ -276,7 +276,7 @@ class RaceSessionTest(unittest.TestCase):
         self._cross(race, "p1", (1, 0), (-1, 0))
         return self._cross(race, "p1", (-1, -1), (-1, 1))[-1]
 
-    def test_requires_ordered_checkpoints_and_finishes_after_three_laps(self) -> None:
+    def test_requires_ordered_checkpoints_and_finishes_after_five_laps(self) -> None:
         race = self._new_race()
         # Repeated start/finish line crossings alone must never count a lap.
         for _ in range(6):
@@ -284,10 +284,11 @@ class RaceSessionTest(unittest.TestCase):
             race.update_position("p1", 0, 1)
         self.assertEqual(race.laps["p1"], 0)
 
-        for expected_lap in (1, 2):
+        for expected_lap in range(1, RaceSession.LAPS_TO_FINISH):
             result = self._complete_lap(race)
             self.assertEqual(result["type"], "LAP_COMPLETED")
             self.assertEqual(result["lap"], expected_lap)
+        self.assertEqual(race.laps["p1"], 4)
         result = self._complete_lap(race)
         self.assertEqual(result["type"], "RACE_FINISHED")
         self.assertEqual(result["winner_id"], "p1")
@@ -315,7 +316,7 @@ class RaceSessionTest(unittest.TestCase):
         launch = race.update_position("p1", -1.0, -5.0)
         self.assertEqual(launch["type"], "LAP_STARTED")
 
-        for expected_lap in (1, 2, 3):
+        for expected_lap in range(1, RaceSession.LAPS_TO_FINISH + 1):
             for gate in TRACK_CHECKPOINTS:
                 # Points on either side of each gate simulate the server's swept crossing check.
                 start = (gate.x - gate.normal_x * 10, gate.y - gate.normal_y * 10)
@@ -327,7 +328,7 @@ class RaceSessionTest(unittest.TestCase):
             after_start = (START_GATE.x + START_GATE.normal_x, START_GATE.y)
             race.update_position("p1", *before_start)
             result = race.update_position("p1", *after_start)
-            if expected_lap < 3:
+            if expected_lap < RaceSession.LAPS_TO_FINISH:
                 self.assertEqual(result["type"], "LAP_COMPLETED")
                 self.assertEqual(result["lap"], expected_lap)
             else:

@@ -201,6 +201,7 @@ class GameMechanics(ShowBase):
         self._local_server_heading: float | None = None
         self._off_track_candidate_time = 0.0
         self._on_track_candidate_time = 0.0
+        self._off_track_notice_elapsed = 0.0
         self.render.hide()
 
         self.taskMgr.add(self.game_loop, "GameLoopTask")
@@ -397,6 +398,7 @@ class GameMechanics(ShowBase):
         self.player.speed = 0.0
         self.player.velocity_vec = Vec3(0, 0, 0)
         self.player.off_track_timer = 0.0
+        self._off_track_notice_elapsed = 0.0
         self.player.is_off_track = not self.interface.is_on_track(
             self.player.get_pos().getX(),
             self.player.get_pos().getY(),
@@ -454,9 +456,16 @@ class GameMechanics(ShowBase):
                     self.player.last_checkpoint_pos = center_pos
                     self.player.last_checkpoint_heading = self.player.model.getH()
 
-        if self.player.is_off_track and not self.player.is_airborne:
+        # A server snapshot can briefly clear the flag while local track detection
+        # is still confirming the exit. Keep the warning driven by either source.
+        off_track_notice = (
+            self.player.is_off_track or self._off_track_candidate_time >= 0.15
+        ) and not self.player.is_airborne
+        if off_track_notice:
+            self._off_track_notice_elapsed += dt
             self.player.off_track_timer += dt
-            rem = max(0.0, self.player.off_track_limit - self.player.off_track_timer)
+            elapsed = max(self.player.off_track_timer, self._off_track_notice_elapsed)
+            rem = max(0.0, self.player.off_track_limit - elapsed)
             self.interface.off_track_label["text"] = f"ВЫЛЕТ С ТРАССЫ! ВОЗВРАТ ЧЕРЕЗ {rem:.1f}с"
             self.interface.off_track_label.show()
             if (
@@ -465,6 +474,7 @@ class GameMechanics(ShowBase):
             ):
                 self._respawn_at_checkpoint()
         else:
+            self._off_track_notice_elapsed = 0.0
             self.player.off_track_timer = 0.0
             self.interface.off_track_label.hide()
 

@@ -198,6 +198,15 @@ async def room_websocket(websocket: WebSocket) -> None:
                 result = room.race_session.result
                 if result and result.get("reason") == "opponent_disconnected":
                     room.state = RoomState.FINISHED
+                    # Preserve the survivor's public name for the result panel after
+                    # Room.remove_player has removed the disconnected player's account.
+                    result["players"] = [
+                        {
+                            "player_id": room_player_id,
+                            **await get_public_profile(room_account_id),
+                        }
+                        for room_player_id, room_account_id in room.account_ids.items()
+                    ]
                     await _broadcast(recipients, {
                         "type": "RACE_FINISHED", **result,
                     })
@@ -264,10 +273,6 @@ async def _receive_room_messages(
             )
             if race_event is not None:
                 event_type = race_event.pop("type")
-                if event_type in {"CHECKPOINT", "LAP_COMPLETED"}:
-                    car = room.cars[player_id]
-                    car.checkpoint_x, car.checkpoint_y = car.x, car.y
-                    car.checkpoint_heading = car.heading
                 if event_type == "LAP_COMPLETED":
                     room.cars[player_id].ability_used_this_lap = False
                 if event_type == "RACE_FINISHED":
@@ -286,13 +291,14 @@ async def _receive_room_messages(
                             logger.exception("Could not persist completed race %s", race_event.get("match_id"))
                             saved = False
                         race_event["result_saved"] = saved
-                        race_event["players"] = [
-                            {
-                                "player_id": room_player_id,
-                                **await get_public_profile(room_account_id),
-                            }
-                            for room_player_id, room_account_id in room.account_ids.items()
-                        ]
+                    # Send winner display names for normal finishes and disconnect wins.
+                    race_event["players"] = [
+                        {
+                            "player_id": room_player_id,
+                            **await get_public_profile(room_account_id),
+                        }
+                        for room_player_id, room_account_id in room.account_ids.items()
+                    ]
                 await _broadcast(list(room.players.items()), {
                     "type": event_type, "player_id": player_id, **race_event,
                 })

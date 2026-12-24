@@ -41,8 +41,8 @@ class CarSimulator:
 
     GEAR_SPECS = {
         -1: (-15.0, 0.8), 0: (0.0, 0.0), 1: (30.0, 1.5),
-        2: (50.0, 1.3), 3: (60.0, 1.1), 4: (75.0, 0.9),
-        5: (90.5, 0.7), 6: (100.0, 0.5),
+        2: (50.0, 1.3), 3: (70.0, 1.1), 4: (90.0, 0.9),
+        5: (120.5, 0.7), 6: (140.0, 0.4),
     }
 
     def snapshot(self) -> dict[str, Any]:
@@ -68,10 +68,14 @@ class CarSimulator:
         gear = controls.get("gear", self.gear)
         if isinstance(gear, int) and not isinstance(gear, bool) and gear in self.GEAR_SPECS:
             self.gear = gear
-        self.engine_on = controls.get("engine_on", self.engine_on) is True
         was_off_track = self.is_off_track
         self.is_off_track = controls.get("off_track", False) is True
-        if not self.is_off_track:
+        if self.is_off_track:
+            # The server enforces the same engine lock as the local Character.
+            self.engine_on = False
+            self.starter_jerk_timer = 0.0
+        else:
+            self.engine_on = controls.get("engine_on", self.engine_on) is True
             # Continuously retain the latest server-confirmed on-track pose.
             # This makes recovery land beside the departure point, not at finish.
             self.checkpoint_x = self.x
@@ -106,7 +110,7 @@ class CarSimulator:
             self.overheat_level = max(0.0, self.overheat_level - (5.5 if not self.engine_on else 4.0) * dt)
             if self.is_overheated and self.overheat_level <= 30.0:
                 self.is_overheated = False
-        if controls.get("starter_jerk") is True:
+        if controls.get("starter_jerk") is True and not self.is_off_track:
             self.starter_jerk_timer = 0.35
         self.nitro_timer = max(0.0, self.nitro_timer - dt)
         self.spikes_timer = max(0.0, self.spikes_timer - dt)

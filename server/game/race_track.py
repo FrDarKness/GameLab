@@ -20,7 +20,7 @@ class CheckpointGate:
 # them in sequence so a player cannot claim laps by sending a lap message.
 START_GATE = CheckpointGate("start", 0.0, 0.0, -1.0, 0.0, 35.0)
 TRACK_CHECKPOINTS = (
-    CheckpointGate("southwest", -575.0, 330.0, 0.0, 1.0, 55.0),
-    CheckpointGate("north", -250.0, 1900.0, 1.0, 0.0, 55.0),
-    CheckpointGate("east_slope", 100.0, 900.0, 0.57, -0.82, 65.0),
+    CheckpointGate("southwest", -575.0, -330.0, 0.0, -1.0, 55.0),
+    CheckpointGate("north", -250.0, -1900.0, 1.0, 0.0, 55.0),
+    CheckpointGate("east_slope", 100.0, -900.0, 0.57, 0.82, 65.0),
 )
