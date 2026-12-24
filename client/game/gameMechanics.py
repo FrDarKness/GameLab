@@ -4,6 +4,12 @@ import os
 import sys
 import math
 from pathlib import Path
+from panda3d.core import loadPrcFileData
+
+# glTF assets must use identical world axes on Windows and Linux. Set this
+# before ShowBase or any model loader is initialized.
+loadPrcFileData("GameLab", "coordinate-system z-up-right")
+
 from direct.showbase.ShowBase import ShowBase
 from direct.task.Task import Task
 from typing import Any
@@ -190,6 +196,7 @@ class GameMechanics(ShowBase):
         self.remote_cars: dict[str, RemoteCar] = {}
         self._state_send_elapsed = 0.0
         self._state_send_interval = 1.0 / 25.0
+        self._pending_starter_jerk = False
         self.render.hide()
 
         self.taskMgr.add(self.game_loop, "GameLoopTask")
@@ -325,7 +332,9 @@ class GameMechanics(ShowBase):
     def toggle_car_engine(self) -> None:
         if not self.gameplay_active:
             return
-        self.player.toggle_engine()
+        _, starter_jerk = self.player.toggle_engine()
+        if self.interface.room_ready and self.interface.race_started and starter_jerk:
+            self._pending_starter_jerk = True
         self.interface.update_engine(self.player.engine_on)
 
     def shift_gear_up(self) -> None:
@@ -695,8 +704,10 @@ class GameMechanics(ShowBase):
             gear=self.player.gear,
             engine_on=self.player.engine_on,
             off_track=self.player.is_off_track,
+            starter_jerk=self._pending_starter_jerk,
         )
-        self.interface.send_car_controls(controls)
+        if self.interface.send_car_controls(controls):
+            self._pending_starter_jerk = False
 
     def _remove_remote_car(self, player_id: str) -> None:
         remote_car = self.remote_cars.pop(player_id, None)

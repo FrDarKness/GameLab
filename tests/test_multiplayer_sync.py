@@ -217,6 +217,13 @@ class CarSimulatorTest(unittest.TestCase):
         state = car.update({"off_track": False, "engine_on": True, "gear": 1}, 0.1)
         self.assertTrue(state["engine_on"])
 
+    def test_off_track_cuts_engine_once_and_allows_restart_before_respawn(self) -> None:
+        car = CarSimulator(engine_on=True, checkpoint_x=1.0, checkpoint_y=2.0)
+        state = car.update({"off_track": True, "engine_on": True}, 0.1)
+        self.assertFalse(state["engine_on"])
+        state = car.update({"off_track": True, "engine_on": True}, 0.1)
+        self.assertTrue(state["engine_on"])
+
 
 class RaceSessionTest(unittest.TestCase):
     @staticmethod

@@ -69,11 +69,13 @@ class CarSimulator:
         if isinstance(gear, int) and not isinstance(gear, bool) and gear in self.GEAR_SPECS:
             self.gear = gear
         self.engine_on = controls.get("engine_on", self.engine_on) is True
+        was_off_track = self.is_off_track
         self.is_off_track = controls.get("off_track", False) is True
         if self.is_off_track:
             self.off_track_timer += dt
-            # Cut power while off-road, then restore the authoritative checkpoint.
-            self.engine_on = False
+            # Cut the engine once on the transition, then let the driver restart.
+            if not was_off_track:
+                self.engine_on = False
             if self.off_track_timer >= 5.0:
                 self.x = self.checkpoint_x
                 self.y = self.checkpoint_y

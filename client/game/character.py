@@ -305,7 +305,7 @@ class Character:
             self.engine_on = False
             return False, False
 
-        if self.is_overheated and self.is_off_track:
+        if self.is_overheated and self.overheat_level > 30.0:
             return False, False
 
         if self.gear == 0:
