@@ -338,6 +338,8 @@ class RaceSessionTest(unittest.TestCase):
             if expected_lap < RaceSession.LAPS_TO_FINISH:
                 self.assertEqual(result["type"], "LAP_COMPLETED")
                 self.assertEqual(result["lap"], expected_lap)
+                self.assertEqual(race._checkpoint_index["p1"], 0)
+                self.assertEqual(result["next_checkpoint"], TRACK_CHECKPOINTS[0].name)
             else:
                 self.assertEqual(result["type"], "RACE_FINISHED")
                 self.assertEqual(result["winner_id"], "p1")

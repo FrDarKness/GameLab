@@ -14,6 +14,14 @@ CAR_SPAWN_HEADING = 90.0
 CAR_ROOT_GROUND_OFFSET = 0.005383
 CAR_SPAWN_Z = TRACK_SURFACE_Z + CAR_ROOT_GROUND_OFFSET
 
+# These same named centers drive server lap progress and the client minimap.
+RACE_START_CENTER = (0.0, 0.0)
+TRACK_ROUTE_CHECKPOINTS: tuple[tuple[str, float, float], ...] = (
+    ("southwest", -560.0, -330.0),
+    ("lower_track", -355.0, -1550.0),
+    ("east_slope", -35.0, -900.0),
+)
+
 # Fixed recovery pads sampled on the middle of the shipped Map.glb road.
 # Heading follows the direction of travel at each pad; used by both client and server.
 TRACK_RECOVERY_POINTS: tuple[tuple[float, float, float], ...] = (

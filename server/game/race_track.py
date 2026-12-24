@@ -1,6 +1,7 @@
 """Server-owned checkpoint gates aligned to the colleague's imported track."""
 
 from dataclasses import dataclass
+from shared.track_constants import RACE_START_CENTER, TRACK_ROUTE_CHECKPOINTS
 
 
 @dataclass(frozen=True)
@@ -18,9 +19,8 @@ class CheckpointGate:
 # Gate centers were checked against the road surface in the shipped Map.glb.
 # Keeping each one on the asphalt avoids a valid driver waiting for an
 # unreachable checkpoint before the server will count the lap.
-START_GATE = CheckpointGate("start", 0.0, 0.0, -1.0, 0.0, 35.0)
-TRACK_CHECKPOINTS = (
-    CheckpointGate("southwest", -560.0, -330.0, 0.0, -1.0, 100.0),
-    CheckpointGate("lower_track", -355.0, -1550.0, 0.0, -1.0, 100.0),
-    CheckpointGate("east_slope", -35.0, -900.0, 0.57, 0.82, 100.0),
+START_GATE = CheckpointGate("start", *RACE_START_CENTER, -1.0, 0.0, 35.0)
+TRACK_CHECKPOINTS = tuple(
+    CheckpointGate(name, x, y, 0.0, 0.0, 100.0)
+    for name, x, y in TRACK_ROUTE_CHECKPOINTS
 )

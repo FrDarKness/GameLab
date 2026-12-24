@@ -563,7 +563,8 @@ class GameMechanics(ShowBase):
         finish_node.setPos(0.0, 0.0, finish_z)
 
         rows = 2
-        cols = 14
+        # Match the server's x=0 finish plane and span the full road in Y.
+        cols = 40
         cell_w = 1.1
         cell_l = 1.1
         cm = CardMaker("finish_cell")

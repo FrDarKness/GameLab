@@ -25,6 +25,7 @@ from panda3d.core import (
 )
 
 from client.network import AccountAuthClient, ConnectionStatus, NetworkClient
+from shared.track_constants import RACE_START_CENTER, TRACK_ROUTE_CHECKPOINTS
 
 logger = logging.getLogger(__name__)
 TOTAL_RACE_LAPS = 3
@@ -771,11 +772,32 @@ class Interface:
         )
         self.player_marker.setPos(0, 0, 0)
 
-        fx, fz = self._world_to_minimap(0.0, 0.0)
-        finish_mark = self.minimap_root.attachNewNode(
-            self._create_rect_geom(-0.005, 0.005, -0.022, 0.022, (1.0, 0.92, 0.20, 1.0))
+        fx, fz = self._world_to_minimap(*RACE_START_CENTER)
+        self.finish_marker = self.minimap_root.attachNewNode(
+            self._create_rect_geom(-0.007, 0.007, -0.012, 0.012, (1.0, 0.92, 0.20, 1.0))
         )
-        finish_mark.setPos(fx, 0, fz)
+        self.finish_marker.setPos(fx, 0, fz)
+
+        # Plot the exact server checkpoint centers so their route can be checked
+        # directly against the drawn track before changing lap rules again.
+        self._checkpoint_order = [name for name, _, _ in TRACK_ROUTE_CHECKPOINTS]
+        self._minimap_checkpoint_markers: dict[str, Any] = {}
+        self._completed_minimap_checkpoints: set[str] = set()
+        for index, (name, world_x, world_y) in enumerate(TRACK_ROUTE_CHECKPOINTS, start=1):
+            marker_x, marker_z = self._world_to_minimap(world_x, world_y)
+            marker = self.minimap_root.attachNewNode(
+                self._create_circle_geom(0.018, 20, (0.25, 0.75, 0.95, 1.0))
+            )
+            marker.setPos(marker_x, 0, marker_z)
+            self._minimap_checkpoint_markers[name] = marker
+            label_node = TextNode(f"minimap_checkpoint_label_{index}")
+            label_node.setText(str(index))
+            label_node.setAlign(TextNode.ACenter)
+            label_node.setTextColor(0.03, 0.06, 0.10, 1.0)
+            label_np = self.minimap_root.attachNewNode(label_node)
+            label_np.setPos(marker_x, -0.002, marker_z - 0.006)
+            label_np.setScale(0.018)
+        self._set_minimap_next_checkpoint(self._checkpoint_order[0] if self._checkpoint_order else None)
 
         OnscreenText(
             text="MAP",
@@ -792,6 +814,24 @@ class Interface:
         clamped_x = max(-0.94, min(0.94, norm_x)) * self._minimap_half_size
         clamped_z = max(-0.94, min(0.94, norm_y)) * self._minimap_half_size
         return clamped_x, clamped_z
+
+    def _set_minimap_next_checkpoint(self, next_checkpoint: Any) -> None:
+        """Color completed, next, and pending route points on the minimap."""
+        for name, marker in self._minimap_checkpoint_markers.items():
+            if name in self._completed_minimap_checkpoints:
+                color = (0.2, 0.9, 0.4, 1.0)
+            elif name == next_checkpoint:
+                color = (1.0, 0.78, 0.12, 1.0)
+            else:
+                color = (0.2, 0.65, 0.85, 0.9)
+            marker.setColorScale(*color)
+
+    def _reset_minimap_checkpoint_progress(self, next_checkpoint: Any = None) -> None:
+        """Start a fresh ordered checkpoint pass after race start or lap finish."""
+        self._completed_minimap_checkpoints.clear()
+        if next_checkpoint not in self._minimap_checkpoint_markers:
+            next_checkpoint = self._checkpoint_order[0] if self._checkpoint_order else None
+        self._set_minimap_next_checkpoint(next_checkpoint)
 
     def update_minimap(
             self,
@@ -1711,6 +1751,7 @@ class Interface:
                 self.game.reset_car_for_race(local_state)
                 self.ability_system.reset()
                 self._reset_ability_slot_ui()
+                self._reset_minimap_checkpoint_progress()
                 self.race_started = True
                 self.update_score(0)
                 self.offer_lap_abilities(0)
@@ -1725,8 +1766,15 @@ class Interface:
                     if event_type in {"LAP_STARTED", "LAP_COMPLETED"}:
                         self.offer_lap_abilities(lap)
                     if event_type == "CHECKPOINT":
+                        checkpoint_name = message.get("checkpoint")
+                        if isinstance(checkpoint_name, str):
+                            self._completed_minimap_checkpoints.add(checkpoint_name)
+                        self._set_minimap_next_checkpoint(message.get("next_checkpoint"))
                         self.race_status["text"] = f"{message.get('checkpoint')}  |  LAP {lap}/{TOTAL_RACE_LAPS}"
                     else:
+                        self._reset_minimap_checkpoint_progress(message.get("next_checkpoint"))
+                        if event_type == "LAP_COMPLETED":
+                            self.update_score(lap)
                         self.race_status["text"] = f"LAP {lap}/{TOTAL_RACE_LAPS}  |  {message.get('next_checkpoint', '')}"
             elif event_type == "ABILITY_USED":
                 ability = message.get("ability")
