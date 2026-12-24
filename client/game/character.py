@@ -80,6 +80,10 @@ class Character:
             # along local +Y; rotating it here would stand the car on its side.
             self.visual_model = base.loader.loadModel("models/car/source/Car.glb")
             self.visual_model.reparentTo(self.model)
+            if sys.platform == "win32":
+                # The Windows-loaded GLB points its nose down; roll the visual
+                # model around Panda's Y axis to match the shared car heading.
+                self.visual_model.setR(90)
             self._init_ability_visuals()
         except OSError:
             print("Модель машины не найдена")
