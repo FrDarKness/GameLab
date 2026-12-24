@@ -8,8 +8,6 @@ class Map:
         try:
             self.map = self.base.loader.loadModel("models/map/Map.glb")
             self.map.setScale(2, 2, 2)
-            if sys.platform != "win32":
-                self.map.setP(-90)
             self.map.setPos(0, 0, 0)
 
         except OSError:

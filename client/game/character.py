@@ -79,8 +79,7 @@ class Character:
             self.visual_model = self.model.attachNewNode("vehicle_visual_root")
             self.vehicle_model = base.loader.loadModel("models/car/source/Car.glb")
             self.vehicle_model.reparentTo(self.visual_model)
-            if sys.platform != "win32":
-                self.vehicle_model.setP(90)
+
             self._init_ability_visuals()
         except OSError:
             print("Модель машины не найдена")
