@@ -562,8 +562,9 @@ class GameMechanics(ShowBase):
             self.player.movement(self.key_map, dt)
         self.player.mouse_look(self.key_map, dt)
         if not self.interface.room_ready and not self.interface.race_over:
+            # In single-player, follow the collision surface. In multiplayer the
+            # server's synchronized Z is authoritative, so do not snap it locally.
             self.ground_collision()
-        self.ground_collision()
         self.update_camera(dt)
         self._update_remote_cars(dt)
         self._update_abilities_and_hazards(dt)

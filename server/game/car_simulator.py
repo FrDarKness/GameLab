@@ -14,8 +14,8 @@ class CarSimulator:
     # Keep these tuning values aligned with Character; the server owns race motion.
     x: float = 0.0
     y: float = 0.0
-    # The imported colleague track is raised to world Z=1 by its GLB transform.
-    z: float = 1.0
+    # Map.glb is laid onto Panda3D's XY plane at world Z=-2 after its scale.
+    z: float = -2.0
     heading: float = 0.0
     speed: float = 0.0
     velocity_x: float = 0.0

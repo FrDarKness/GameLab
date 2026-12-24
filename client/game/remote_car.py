@@ -13,7 +13,7 @@ class RemoteCar:
         self.player_id = player_id
         self.smoothing_rate = smoothing_rate
         self.speed = 0.0
-        self._target_position = Vec3(0, 0, 10)
+        self._target_position = Vec3(0, 0, 20)
         self._target_heading = 0.0
         self._target_speed = 0.0
 

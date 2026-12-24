@@ -50,7 +50,7 @@ class Room:
         # The imported track starts on its bottom straight near (0, 0), facing
         # toward negative X; stagger both cars across the road before the start gate.
         lane_y = -5.0 if len(self.players) == 1 else 5.0
-        car = CarSimulator(x=15.0, y=lane_y, z=1.0, heading=90.0)
+        car = CarSimulator(x=15.0, y=lane_y, z=-2.0, heading=90.0)
         self.cars[player_id] = car
         self.car_tick_times[player_id] = time.monotonic()
         self.race_session.add_player(player_id)

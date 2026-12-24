@@ -7,6 +7,10 @@ class Map:
         self.base = base
         try:
             self.map = self.base.loader.loadModel("models/map/Map.glb")
+            # The GLB track is authored in an XZ plane with glTF Y as its up axis.
+            # Lay that plane onto Panda3D's XY driving plane (Z up) before physics
+            # and the minimap read its vertices.
+            self.map.setP(-90)
             self.map.setScale(2, 2, 2)
             self.map.setPos(0, 0, 0)
 
