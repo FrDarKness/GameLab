@@ -1,9 +1,15 @@
 """World-space heights shared by the client and authoritative server."""
 
-# The transformed flat Map.glb surface is at this Panda3D world-space height.
-TRACK_SURFACE_Z = -2.0
+# Map.glb is already flat in Panda3D's XY plane, at this scaled world height.
+TRACK_SURFACE_Z = 2.0
 
-# Car.glb's local minimum Z is -1.1387676; raise its root so the wheels touch
-# the surface instead of placing the model origin directly on the asphalt.
-CAR_ROOT_GROUND_OFFSET = 1.1387676
+# The first straight crosses the origin and runs toward negative X. Start just
+# before the start line, centered in one lane, for both solo and online play.
+CAR_SPAWN_X = 15.0
+CAR_SPAWN_Y = -5.0
+CAR_SPAWN_HEADING = 90.0
+
+# Car.glb is already upright in Panda coordinates; its lowest point is
+# 0.005383 below its root. This places the tires on the map's Z=2 surface.
+CAR_ROOT_GROUND_OFFSET = 0.005383
 CAR_SPAWN_Z = TRACK_SURFACE_Z + CAR_ROOT_GROUND_OFFSET

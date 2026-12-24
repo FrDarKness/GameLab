@@ -32,7 +32,13 @@ from .character import Character
 from .interface import Interface
 from .map import Map
 from .remote_car import RemoteCar
-from shared.track_constants import CAR_ROOT_GROUND_OFFSET
+from shared.track_constants import (
+    CAR_ROOT_GROUND_OFFSET,
+    CAR_SPAWN_HEADING,
+    CAR_SPAWN_X,
+    CAR_SPAWN_Y,
+    CAR_SPAWN_Z,
+)
 
 
 class GameMechanics(ShowBase):
@@ -89,7 +95,12 @@ class GameMechanics(ShowBase):
         self.clock = ClockObject.getGlobalClock()
 
         self.terrain = Map(self)
-        self.player = Character(self, Vec3(0, 0, 10))
+        # Spawn on the opening straight instead of above the map origin.
+        self.player = Character(
+            self,
+            Vec3(CAR_SPAWN_X, CAR_SPAWN_Y, CAR_SPAWN_Z),
+            heading=CAR_SPAWN_HEADING,
+        )
         self.smooth_cam_heading = self.player.model.getH()
         self.gameplay_active = False
 
@@ -301,7 +312,9 @@ class GameMechanics(ShowBase):
                 props.setMouseMode(WindowProperties.M_confined)
             else:
                 props.setMouseMode(WindowProperties.M_relative)
-            self.player.camera_heading = self.player.model.getH()
+            # camera_heading is an offset from the car heading in update_camera;
+            # copying the absolute heading here applies the car turn a second time.
+            self.player.camera_heading = 0.0
             self.player.camera_pitch = 15.0
         else:
             props.setCursorHidden(False)

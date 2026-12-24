@@ -4,7 +4,12 @@ from typing import TYPE_CHECKING
 
 from server.game.car_simulator import CarSimulator
 from server.game.race_session import RaceSession
-from shared.track_constants import CAR_SPAWN_Z
+from shared.track_constants import (
+    CAR_SPAWN_HEADING,
+    CAR_SPAWN_X,
+    CAR_SPAWN_Y,
+    CAR_SPAWN_Z,
+)
 
 if TYPE_CHECKING:
     from fastapi import WebSocket
@@ -48,10 +53,14 @@ class Room:
                 self.race_session.add_player(existing_id)
         self.players[player_id] = websocket
         self.account_ids[player_id] = account_id
-        # The imported track starts on its bottom straight near (0, 0), facing
-        # toward negative X; stagger both cars across the road before the start gate.
-        lane_y = -5.0 if len(self.players) == 1 else 5.0
-        car = CarSimulator(x=15.0, y=lane_y, z=CAR_SPAWN_Z, heading=90.0)
+        # Keep online cars on the same opening straight as the solo spawn.
+        lane_y = CAR_SPAWN_Y if len(self.players) == 1 else -CAR_SPAWN_Y
+        car = CarSimulator(
+            x=CAR_SPAWN_X,
+            y=lane_y,
+            z=CAR_SPAWN_Z,
+            heading=CAR_SPAWN_HEADING,
+        )
         self.cars[player_id] = car
         self.car_tick_times[player_id] = time.monotonic()
         self.race_session.add_player(player_id)

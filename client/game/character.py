@@ -76,6 +76,8 @@ class Character:
             self.model.setPos(pos)
             self.model.setH(heading)
 
+            # Car.glb is already upright in Panda coordinates, with its nose
+            # along local +Y; rotating it here would stand the car on its side.
             self.visual_model = base.loader.loadModel("models/car/source/Car.glb")
             self.visual_model.reparentTo(self.model)
             self._init_ability_visuals()
