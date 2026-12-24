@@ -6,6 +6,8 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+from shared.track_constants import CAR_SPAWN_Z
+
 
 @dataclass
 class CarSimulator:
@@ -14,8 +16,8 @@ class CarSimulator:
     # Keep these tuning values aligned with Character; the server owns race motion.
     x: float = 0.0
     y: float = 0.0
-    # Map.glb is laid onto Panda3D's XY plane at world Z=-2 after its scale.
-    z: float = -2.0
+    # Keep the car model's lowest wheel point level with the shared track surface.
+    z: float = CAR_SPAWN_Z
     heading: float = 0.0
     speed: float = 0.0
     velocity_x: float = 0.0
@@ -29,6 +31,16 @@ class CarSimulator:
         2: (50.0, 1.3), 3: (60.0, 1.1), 4: (75.0, 0.9),
         5: (90.5, 0.7), 6: (100.0, 0.5),
     }
+
+    def snapshot(self) -> dict[str, float]:
+        """Return the authoritative pose to initialize both clients in a room."""
+        return {
+            "x": self.x,
+            "y": self.y,
+            "z": self.z,
+            "heading": self.heading,
+            "speed": self.speed,
+        }
 
     def update(self, controls: dict[str, Any], dt: float) -> dict[str, float]:
         """Advance authoritative motion, clamping large frame gaps to limit jumps."""
@@ -85,4 +97,4 @@ class CarSimulator:
         self.velocity_y += (forward_y - self.velocity_y) * grip * dt
         self.x += self.velocity_x * dt
         self.y += self.velocity_y * dt
-        return {"x": self.x, "y": self.y, "z": self.z, "heading": self.heading, "speed": self.speed}
+        return self.snapshot()

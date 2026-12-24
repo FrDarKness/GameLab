@@ -168,6 +168,14 @@ async def room_websocket(websocket: WebSocket) -> None:
                 "profile": joining_profile,
                 "state": RoomState.READY.value,
             })
+            # Send both spawn poses immediately so neither car starts at the
+            # remote model's placeholder position while waiting for race input.
+            for room_player_id, car in room.cars.items():
+                await _broadcast(recipients, {
+                    "type": "CAR_STATE",
+                    "player_id": room_player_id,
+                    "state": car.snapshot(),
+                })
             logger.info("Player %s joined room %s", player_id, room_id)
         else:
             await _send_error(websocket, "INVALID_ACTION", "First action must be CREATE or JOIN")

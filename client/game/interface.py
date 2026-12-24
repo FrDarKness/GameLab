@@ -1116,9 +1116,9 @@ class Interface:
         self._set_leaderboard_visible(False)
         self.frame.show()
         self.title["text"] = "ACCOUNT LOGIN"
-        # Keep the back control in the header, clear of the two auth actions below.
-        self.title.setPos(-0.24, 0, 0.48)
-        self.back_button.setPos(0.52, 0, 0.49)
+        # Place BACK at the upper-left edge, away from the centered title.
+        self.title.setPos(0.20, 0, 0.48)
+        self.back_button.setPos(-0.55, 0, 0.49)
         self.back_button.setScale(0.55)
         self.status["text"] = "Log in or create an account"
         self.room_label["text"] = ""
@@ -1227,6 +1227,20 @@ class Interface:
         self.title.setPos(0, 0, 0.48)
         self.back_button.setPos(-0.38, 0, -0.60)
         self.back_button.setScale(0.75)
+        # The account form shares this frame, so hide it before showing room actions.
+        self.auth_login_entry["focus"] = 0
+        self.auth_password_entry["focus"] = 0
+        for widget in (
+            self.auth_login_entry,
+            self.auth_password_entry,
+            self.auth_server_entry,
+            self.auth_server_label,
+            self.auth_login_label,
+            self.auth_password_label,
+            self.auth_login_button,
+            self.auth_register_button,
+        ):
+            self._set_visible(widget, False)
         self.status["text"] = "Create or join a room"
         self.room_label["text"] = ""
         for widget in (self.single_button, self.multiplayer_button):

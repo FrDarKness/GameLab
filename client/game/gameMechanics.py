@@ -32,6 +32,7 @@ from .character import Character
 from .interface import Interface
 from .map import Map
 from .remote_car import RemoteCar
+from shared.track_constants import CAR_ROOT_GROUND_OFFSET
 
 
 class GameMechanics(ShowBase):
@@ -469,7 +470,9 @@ class GameMechanics(ShowBase):
             self.c_queue.sortEntries()
             entry = self.c_queue.getEntry(0)
             ground_z = entry.getSurfacePoint(self.render).getZ()
-            self.player.model.setZ(entry.getSurfacePoint(self.render).getZ() + self.player.jump_offset)
+            self.player.model.setZ(
+                ground_z + CAR_ROOT_GROUND_OFFSET + self.player.jump_offset
+            )
 
     def update_camera(self, dt: float) -> None:
         car_pos = self.player.get_pos()

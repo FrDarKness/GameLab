@@ -12,6 +12,8 @@ RUN pip install --no-cache-dir -r /app/server/requirements.txt
 
 # The server package imports modules by their repository package path.
 COPY server /app/server
+# Shared world-space constants keep client and server spawn heights identical.
+COPY shared /app/shared
 
 # Run the API as an unprivileged user inside the container.
 RUN useradd --create-home --uid 10001 appuser && chown -R appuser:appuser /app
