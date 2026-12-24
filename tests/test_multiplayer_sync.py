@@ -202,6 +202,21 @@ class CarSimulatorTest(unittest.TestCase):
         car.use_ability("pitstop")
         self.assertEqual((car.x, car.y, car.heading), (3.0, 7.0, 180.0))
 
+    def test_server_returns_off_track_car_to_checkpoint_after_timeout(self) -> None:
+        car = CarSimulator(
+            x=50.0, y=50.0, heading=45.0,
+            checkpoint_x=12.0, checkpoint_y=-4.0, checkpoint_heading=90.0,
+            engine_on=True,
+        )
+        state = car.update({"off_track": True, "engine_on": True}, 0.1)
+        self.assertFalse(state["engine_on"])
+        for _ in range(50):
+            state = car.update({"off_track": True, "engine_on": False}, 0.1)
+        self.assertEqual((state["x"], state["y"], state["heading"]), (12.0, -4.0, 90.0))
+        self.assertFalse(state["is_off_track"])
+        state = car.update({"off_track": False, "engine_on": True, "gear": 1}, 0.1)
+        self.assertTrue(state["engine_on"])
+
 
 class RaceSessionTest(unittest.TestCase):
     @staticmethod

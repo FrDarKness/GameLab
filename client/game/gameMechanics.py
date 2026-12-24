@@ -1,5 +1,6 @@
 #eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIzIiwiaWF0IjoxNzk3ODk0MTg0LCJleHAiOjE3OTc4OTc3ODR9.548qU2bAiuPgT7xyxC90josM75sdSMSl1n7hN87msog
 import os
+#ver1
 import sys
 import math
 from pathlib import Path
@@ -445,7 +446,10 @@ class GameMechanics(ShowBase):
             rem = max(0.0, self.player.off_track_limit - self.player.off_track_timer)
             self.interface.off_track_label["text"] = f"ВЫЛЕТ С ТРАССЫ! ВОЗВРАТ ЧЕРЕЗ {rem:.1f}с"
             self.interface.off_track_label.show()
-            if self.player.off_track_timer >= self.player.off_track_limit:
+            if (
+                self.player.off_track_timer >= self.player.off_track_limit
+                and not self.interface.room_ready
+            ):
                 self._respawn_at_checkpoint()
         else:
             self.player.off_track_timer = 0.0
@@ -639,6 +643,8 @@ class GameMechanics(ShowBase):
                         self.player.engine_on = state["engine_on"]
                     if isinstance(state.get("is_off_track"), bool):
                         self.player.is_off_track = state["is_off_track"]
+                    if isinstance(state.get("off_track_timer"), (int, float)):
+                        self.player.off_track_timer = float(state["off_track_timer"])
                     if isinstance(state.get("overheat_level"), (int, float)):
                         self.player.overheat_level = float(state["overheat_level"])
                     if isinstance(state.get("is_overheated"), bool):

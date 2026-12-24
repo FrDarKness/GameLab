@@ -1426,6 +1426,9 @@ class Interface:
             value = raw_state.get(field)
             if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
                 state[field] = max(0.0, float(value))
+        value = raw_state.get("off_track_timer")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+            state["off_track_timer"] = max(0.0, float(value))
         return state
 
     def queue_raw_room_key(self, button: str) -> None:

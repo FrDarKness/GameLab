@@ -26,6 +26,7 @@ class CarSimulator:
     engine_on: bool = False
     starter_jerk_timer: float = 0.0
     is_off_track: bool = False
+    off_track_timer: float = 0.0
     overheat_level: float = 0.0
     is_overheated: bool = False
     coolant_timer: float = 0.0
@@ -54,6 +55,7 @@ class CarSimulator:
             "speed": self.speed,
             "engine_on": self.engine_on,
             "is_off_track": self.is_off_track,
+            "off_track_timer": self.off_track_timer,
             "overheat_level": self.overheat_level,
             "is_overheated": self.is_overheated,
             "nitro_timer": self.nitro_timer,
@@ -69,9 +71,18 @@ class CarSimulator:
         self.engine_on = controls.get("engine_on", self.engine_on) is True
         self.is_off_track = controls.get("off_track", False) is True
         if self.is_off_track:
-            # The server mirrors the map-derived client flag so engine and HUD
-            # behavior remain active while server position stays authoritative.
+            self.off_track_timer += dt
+            # Cut power while off-road, then restore the authoritative checkpoint.
             self.engine_on = False
+            if self.off_track_timer >= 5.0:
+                self.x = self.checkpoint_x
+                self.y = self.checkpoint_y
+                self.heading = self.checkpoint_heading
+                self.speed = self.velocity_x = self.velocity_y = 0.0
+                self.is_off_track = False
+                self.off_track_timer = 0.0
+        else:
+            self.off_track_timer = 0.0
         if self.is_overheated and self.overheat_level > 30.0:
             self.engine_on = False
         if self.coolant_timer > 0.0:

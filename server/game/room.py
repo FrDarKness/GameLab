@@ -60,6 +60,9 @@ class Room:
             y=lane_y,
             z=CAR_SPAWN_Z,
             heading=CAR_SPAWN_HEADING,
+            checkpoint_x=CAR_SPAWN_X,
+            checkpoint_y=lane_y,
+            checkpoint_heading=CAR_SPAWN_HEADING,
         )
         self.cars[player_id] = car
         self.car_tick_times[player_id] = time.monotonic()
