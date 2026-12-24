@@ -203,6 +203,7 @@ class GameMechanics(ShowBase):
         self._off_track_candidate_time = 0.0
         self._on_track_candidate_time = 0.0
         self._off_track_notice_elapsed = 0.0
+        self._recovery_request_elapsed = 0.0
         self.render.hide()
 
         self.taskMgr.add(self.game_loop, "GameLoopTask")
@@ -247,6 +248,7 @@ class GameMechanics(ShowBase):
         self._off_track_candidate_time = 0.0
         self._on_track_candidate_time = 0.0
         self._off_track_notice_elapsed = 0.0
+        self._recovery_request_elapsed = 0.0
         self._state_send_elapsed = 0.0
         self._pending_starter_jerk = False
         for control in ("forward", "backward", "left", "right", "handbrake", "clutch"):
@@ -469,13 +471,17 @@ class GameMechanics(ShowBase):
             rem = max(0.0, self.player.off_track_limit - elapsed)
             self.interface.off_track_label["text"] = f"ВЫЛЕТ С ТРАССЫ! ВОЗВРАТ ЧЕРЕЗ {rem:.1f}с"
             self.interface.off_track_label.show()
-            if (
-                self.player.off_track_timer >= self.player.off_track_limit
-                and not self.interface.room_ready
-            ):
-                self._respawn_at_checkpoint()
+            if elapsed >= self.player.off_track_limit:
+                if self.interface.room_ready:
+                    self._recovery_request_elapsed += dt
+                    if self._recovery_request_elapsed >= 0.5:
+                        if self.interface.request_car_recovery():
+                            self._recovery_request_elapsed = 0.0
+                else:
+                    self._respawn_at_checkpoint()
         else:
             self._off_track_notice_elapsed = 0.0
+            self._recovery_request_elapsed = 0.0
             self.player.off_track_timer = 0.0
             self.interface.off_track_label.hide()
 
@@ -686,6 +692,7 @@ class GameMechanics(ShowBase):
                         self._off_track_candidate_time = 0.0
                         self._on_track_candidate_time = 0.0
                         self._off_track_notice_elapsed = 0.0
+                        self._recovery_request_elapsed = 0.0
                         self.interface.off_track_label.hide()
                     self.player.speed = state["speed"]
                     if isinstance(state.get("engine_on"), bool):

@@ -307,6 +307,21 @@ async def _receive_room_messages(
                 await _broadcast(list(room.players.items()), {
                     "type": event_type, "player_id": player_id, **race_event,
                 })
+        elif action == "RECOVER_CAR":
+            room = await room_manager.get_room(room_id)
+            if room is None or room.state is not RoomState.RACING:
+                continue
+            car = room.cars.get(player_id)
+            # A recovery request is accepted only after the server has observed an
+            # off-track control state; clients cannot use it as a free teleport.
+            if car is None or not car.is_off_track:
+                continue
+            recovered_state = car.recover_to_checkpoint()
+            await _broadcast(list(room.players.items()), {
+                "type": "CAR_STATE",
+                "player_id": player_id,
+                "state": recovered_state,
+            })
         elif action == "USE_ABILITY":
             ability = message.get("ability")
             if ability not in {"nitro", "coolant", "pitstop", "spikes", "oil", "jump"}:

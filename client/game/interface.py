@@ -1364,6 +1364,12 @@ class Interface:
             return False
         return self.network.send_message({"action": "CAR_CONTROLS", "controls": controls})
 
+    def request_car_recovery(self) -> bool:
+        """Ask the server to apply its checkpoint teleport for an off-track car."""
+        if not self.room_ready or self.network is None:
+            return False
+        return self.network.send_message({"action": "RECOVER_CAR"})
+
     def send_ready(self) -> None:
         if self.race_ready_sent or self.network is None or not self.room_ready:
             return

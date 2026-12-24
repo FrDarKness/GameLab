@@ -101,13 +101,7 @@ class CarSimulator:
             if not was_off_track:
                 self.engine_on = False
             if self.off_track_timer >= 5.0:
-                self.x = self.checkpoint_x
-                self.y = self.checkpoint_y
-                self.heading = self.checkpoint_heading
-                self.speed = self.velocity_x = self.velocity_y = 0.0
-                self.is_off_track = False
-                self.off_track_timer = 0.0
-                self.just_recovered = True
+                self.recover_to_checkpoint()
         else:
             self.off_track_timer = 0.0
         if self.is_overheated and self.overheat_level > 30.0:
@@ -216,6 +210,19 @@ class CarSimulator:
             other.velocity_x += impulse * nx
             other.velocity_y += impulse * ny
         return True
+
+    def recover_to_checkpoint(self) -> dict[str, Any]:
+        """Snap to the last selected center-of-road pad and mark the next snapshot."""
+        self.x = self.checkpoint_x
+        self.y = self.checkpoint_y
+        self.heading = self.checkpoint_heading
+        self.speed = self.velocity_x = self.velocity_y = 0.0
+        self.engine_on = False
+        self.starter_jerk_timer = 0.0
+        self.is_off_track = False
+        self.off_track_timer = 0.0
+        self.just_recovered = True
+        return self.snapshot()
 
     def use_ability(self, ability: str) -> dict[str, Any] | None:
         """Apply one validated ability to authoritative car state."""
