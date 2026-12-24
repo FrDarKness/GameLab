@@ -84,9 +84,9 @@ class Character:
             self.vehicle_model = base.loader.loadModel("models/car/source/Car.glb")
             self.vehicle_model.reparentTo(self.visual_model)
             if sys.platform == "win32":
-                # Windows needs another quarter-turn around Y so the tires face
-                # the road and the nose follows the shared horizontal heading.
-                self.vehicle_model.setR(180)
+                # Windows loads the car nose-down; pitch it onto the XY road
+                # plane before the root heading steers it around the track.
+                self.vehicle_model.setP(90)
             self._init_ability_visuals()
         except OSError:
             print("Модель машины не найдена")
