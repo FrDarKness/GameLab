@@ -215,8 +215,11 @@ class CarSimulator:
         """Snap to the last selected center-of-road pad and mark the next snapshot."""
         self.x = self.checkpoint_x
         self.y = self.checkpoint_y
+        # A recovery is a full reset onto the road plane, including an active jump.
+        self.z = CAR_SPAWN_Z
         self.heading = self.checkpoint_heading
         self.speed = self.velocity_x = self.velocity_y = 0.0
+        self.jump_offset = self.jump_velocity = 0.0
         self.engine_on = False
         self.starter_jerk_timer = 0.0
         self.is_off_track = False

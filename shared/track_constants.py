@@ -28,17 +28,15 @@ TRACK_ROUTE_CHECKPOINTS: tuple[tuple[str, float, float], ...] = (
 # the car width and small driving drift while keeping the route zones distinct.
 TRACK_CHECKPOINT_RADIUS = 60.0
 
-# Fixed recovery pads sampled on the middle of the shipped Map.glb road.
-# Heading follows the direction of travel at each pad; used by both client and server.
+# Recovery uses the start straight and the same three verified road centers as
+# lap progress. This prevents a recovery teleport from landing inside the field.
 TRACK_RECOVERY_POINTS: tuple[tuple[float, float, float], ...] = (
-    (-400.0, 0.0, 90.0),
-    (-200.0, 0.0, 90.0),
     (0.0, 0.0, 90.0),
-    (-560.0, -330.0, 180.0),
-    (-280.0, -900.0, 180.0),
-    (-355.0, -1550.0, 180.0),
-    (-245.0, -2050.0, 90.0),
-    (-35.0, -900.0, 325.0),
+    (-200.0, 0.0, 90.0),
+    (-400.0, 0.0, 90.0),
+    (TRACK_ROUTE_CHECKPOINTS[0][1], TRACK_ROUTE_CHECKPOINTS[0][2], 160.0),
+    (TRACK_ROUTE_CHECKPOINTS[1][1], TRACK_ROUTE_CHECKPOINTS[1][2], 333.4),
+    (TRACK_ROUTE_CHECKPOINTS[2][1], TRACK_ROUTE_CHECKPOINTS[2][2], 333.4),
 )
 
 # Shared thermal tuning keeps the local and authoritative car simulations aligned.

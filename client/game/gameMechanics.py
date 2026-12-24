@@ -688,6 +688,12 @@ class GameMechanics(ShowBase):
                         # local exit debounce before the next controls packet is sent.
                         self.player.model.setPos(self._local_server_position)
                         self.player.model.setH(self._local_server_heading)
+                        # Clear stale local motion so the next controls packet agrees
+                        # with the server's recovered on-track state.
+                        self.player.velocity_vec = Vec3(0, 0, 0)
+                        self.player.jump_offset = 0.0
+                        self.player.z_velocity = 0.0
+                        self.player.is_airborne = False
                         self.player.is_off_track = False
                         self.player.off_track_timer = 0.0
                         self._off_track_candidate_time = 0.0

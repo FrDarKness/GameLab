@@ -273,9 +273,16 @@ async def _receive_room_messages(
                     "player_id": changed_id,
                     "state": room.cars[changed_id].snapshot(),
                 })
-            race_event = room.race_session.update_position(
-                player_id, room.cars[player_id].x, room.cars[player_id].y
-            )
+            if state.get("recovered") is True:
+                # Recovery teleports must not sweep across and count race gates.
+                room.race_session.rebase_position_after_teleport(
+                    player_id, room.cars[player_id].x, room.cars[player_id].y
+                )
+                race_event = None
+            else:
+                race_event = room.race_session.update_position(
+                    player_id, room.cars[player_id].x, room.cars[player_id].y
+                )
             if race_event is not None:
                 event_type = race_event.pop("type")
                 if event_type == "LAP_COMPLETED":
@@ -317,6 +324,10 @@ async def _receive_room_messages(
             if car is None or not car.is_off_track:
                 continue
             recovered_state = car.recover_to_checkpoint()
+            # Keep the next race sweep anchored at the recovered location.
+            room.race_session.rebase_position_after_teleport(
+                player_id, car.x, car.y
+            )
             await _broadcast(list(room.players.items()), {
                 "type": "CAR_STATE",
                 "player_id": player_id,

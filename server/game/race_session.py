@@ -75,6 +75,11 @@ class RaceSession:
         self.phase = RacePhase.RACING
         return True
 
+    def rebase_position_after_teleport(self, player_id: str, x: float, y: float) -> None:
+        """Move the sweep origin after recovery without counting the teleport as driving."""
+        if self.phase is RacePhase.RACING and player_id in self.players:
+            self._last_positions[player_id] = (float(x), float(y))
+
     def update_position(self, player_id: str, x: float, y: float) -> dict[str, Any] | None:
         """Advance one player's ordered route progress from server-simulated coordinates."""
         if self.phase is not RacePhase.RACING or player_id not in self.players:
