@@ -352,6 +352,15 @@ class GameMechanics(ShowBase):
         if not ability_id:
             return
 
+        if self.interface.room_ready and self.interface.race_started:
+            # The server owns multiplayer ability state and broadcasts the result.
+            if self.interface.network is not None:
+                self.interface.network.send_message({
+                    "action": "USE_ABILITY",
+                    "ability": ability_id,
+                })
+            return
+
         if ability_id == "nitro":
             self.player.activate_nitro()
         elif ability_id == "coolant":
@@ -366,14 +375,6 @@ class GameMechanics(ShowBase):
             back_vec = self.render.getRelativeVector(self.player.model, Vec3(0, -3.5, 0))
             puddle_pos = self.player.get_pos() + back_vec
             self._spawn_oil_puddle(puddle_pos)
-            if self.interface.network and self.interface.room_ready:
-                self.interface.network.send_message({
-                    "action": "ABILITY_USED",
-                    "ability": "oil",
-                    "x": puddle_pos.getX(),
-                    "y": puddle_pos.getY(),
-                    "z": puddle_pos.getZ(),
-                })
 
     def _respawn_at_checkpoint(self) -> None:
         self.player.model.setPos(self.player.last_checkpoint_pos)
@@ -634,6 +635,18 @@ class GameMechanics(ShowBase):
                     self.player.model.setPos(state["x"], state["y"], state["z"])
                     self.player.model.setH(state["heading"])
                     self.player.speed = state["speed"]
+                    if isinstance(state.get("engine_on"), bool):
+                        self.player.engine_on = state["engine_on"]
+                    if isinstance(state.get("is_off_track"), bool):
+                        self.player.is_off_track = state["is_off_track"]
+                    if isinstance(state.get("overheat_level"), (int, float)):
+                        self.player.overheat_level = float(state["overheat_level"])
+                    if isinstance(state.get("is_overheated"), bool):
+                        self.player.is_overheated = state["is_overheated"]
+                    if isinstance(state.get("nitro_timer"), (int, float)):
+                        self.player.nitro_timer = float(state["nitro_timer"])
+                    if isinstance(state.get("spikes_timer"), (int, float)):
+                        self.player.spiked_tires_timer = float(state["spikes_timer"])
                     heading = math.radians(state["heading"])
                     self.player.velocity_vec = Vec3(
                         -math.sin(heading) * state["speed"],
@@ -672,7 +685,11 @@ class GameMechanics(ShowBase):
         controls = {name: bool(self.key_map.get(name, False)) for name in (
             "forward", "backward", "left", "right", "handbrake", "clutch"
         )}
-        controls.update(gear=self.player.gear, engine_on=self.player.engine_on)
+        controls.update(
+            gear=self.player.gear,
+            engine_on=self.player.engine_on,
+            off_track=self.player.is_off_track,
+        )
         self.interface.send_car_controls(controls)
 
     def _remove_remote_car(self, player_id: str) -> None:

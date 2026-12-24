@@ -25,6 +25,18 @@ class CarSimulator:
     gear: int = 0
     engine_on: bool = False
     starter_jerk_timer: float = 0.0
+    is_off_track: bool = False
+    overheat_level: float = 0.0
+    is_overheated: bool = False
+    coolant_timer: float = 0.0
+    nitro_timer: float = 0.0
+    spikes_timer: float = 0.0
+    jump_offset: float = 0.0
+    jump_velocity: float = 0.0
+    ability_used_this_lap: bool = False
+    checkpoint_x: float = 0.0
+    checkpoint_y: float = 0.0
+    checkpoint_heading: float = 0.0
 
     GEAR_SPECS = {
         -1: (-15.0, 0.8), 0: (0.0, 0.0), 1: (30.0, 1.5),
@@ -32,7 +44,7 @@ class CarSimulator:
         5: (90.5, 0.7), 6: (100.0, 0.5),
     }
 
-    def snapshot(self) -> dict[str, float]:
+    def snapshot(self) -> dict[str, Any]:
         """Return the authoritative pose to initialize both clients in a room."""
         return {
             "x": self.x,
@@ -40,17 +52,52 @@ class CarSimulator:
             "z": self.z,
             "heading": self.heading,
             "speed": self.speed,
+            "engine_on": self.engine_on,
+            "is_off_track": self.is_off_track,
+            "overheat_level": self.overheat_level,
+            "is_overheated": self.is_overheated,
+            "nitro_timer": self.nitro_timer,
+            "spikes_timer": self.spikes_timer,
         }
 
-    def update(self, controls: dict[str, Any], dt: float) -> dict[str, float]:
+    def update(self, controls: dict[str, Any], dt: float) -> dict[str, Any]:
         """Advance authoritative motion, clamping large frame gaps to limit jumps."""
         dt = min(max(dt, 0.0), 0.1)
         gear = controls.get("gear", self.gear)
         if isinstance(gear, int) and not isinstance(gear, bool) and gear in self.GEAR_SPECS:
             self.gear = gear
         self.engine_on = controls.get("engine_on", self.engine_on) is True
+        self.is_off_track = controls.get("off_track", False) is True
+        if self.is_off_track:
+            # The server mirrors the map-derived client flag so engine and HUD
+            # behavior remain active while server position stays authoritative.
+            self.engine_on = False
+        if self.is_overheated and self.overheat_level > 30.0:
+            self.engine_on = False
+        if self.coolant_timer > 0.0:
+            self.coolant_timer = max(0.0, self.coolant_timer - dt)
+            self.overheat_level = 0.0
+            self.is_overheated = False
+        elif self.engine_on and controls.get("forward") is True:
+            self.overheat_level = min(100.0, self.overheat_level + (0.25 + min(1.0, abs(self.speed) / 140.0) * 2.0) * dt)
+            if self.overheat_level >= 100.0:
+                self.engine_on = False
+                self.is_overheated = True
+        else:
+            self.overheat_level = max(0.0, self.overheat_level - (5.5 if not self.engine_on else 4.0) * dt)
+            if self.is_overheated and self.overheat_level <= 30.0:
+                self.is_overheated = False
         if controls.get("starter_jerk") is True:
             self.starter_jerk_timer = 0.35
+        self.nitro_timer = max(0.0, self.nitro_timer - dt)
+        self.spikes_timer = max(0.0, self.spikes_timer - dt)
+        if self.jump_velocity or self.jump_offset:
+            self.jump_offset = max(0.0, self.jump_offset + self.jump_velocity * dt)
+            self.jump_velocity -= 22.0 * dt
+            if self.jump_offset == 0.0:
+                self.jump_velocity = 0.0
+        if self.nitro_timer > 0.0:
+            self.speed = min(165.0, self.speed + 55.0 * dt)
 
         forward = controls.get("forward") is True
         backward = controls.get("backward") is True
@@ -97,4 +144,39 @@ class CarSimulator:
         self.velocity_y += (forward_y - self.velocity_y) * grip * dt
         self.x += self.velocity_x * dt
         self.y += self.velocity_y * dt
+        from shared.track_constants import CAR_ROOT_GROUND_OFFSET, TRACK_SURFACE_Z
+        self.z = TRACK_SURFACE_Z + CAR_ROOT_GROUND_OFFSET + self.jump_offset
         return self.snapshot()
+
+    def use_ability(self, ability: str) -> dict[str, Any] | None:
+        """Apply one validated ability to authoritative car state."""
+        if self.ability_used_this_lap:
+            return None
+        if ability == "nitro":
+            if self.is_off_track or self.is_overheated:
+                return None
+            self.nitro_timer = 3.5
+            self.engine_on = True
+        elif ability == "coolant":
+            self.coolant_timer = 3.0
+            self.overheat_level = 0.0
+            self.is_overheated = False
+        elif ability == "pitstop":
+            self.x, self.y = self.checkpoint_x, self.checkpoint_y
+            self.heading = self.checkpoint_heading
+            self.speed = self.velocity_x = self.velocity_y = 0.0
+            self.is_off_track = False
+        elif ability == "spikes":
+            self.spikes_timer = 8.0
+        elif ability == "jump":
+            if self.jump_offset == 0.0:
+                self.jump_velocity = 8.5
+        elif ability == "oil":
+            radians = math.radians(self.heading)
+            self.ability_used_this_lap = True
+            return {"x": self.x + math.sin(radians) * 3.5,
+                    "y": self.y - math.cos(radians) * 3.5, "z": self.z}
+        else:
+            return None
+        self.ability_used_this_lap = True
+        return {"x": self.x, "y": self.y, "z": self.z}

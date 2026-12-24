@@ -182,6 +182,26 @@ class CarSimulatorTest(unittest.TestCase):
         self.assertGreater(second["y"], first["y"])
         self.assertAlmostEqual(second["x"], 0.0)
 
+    def test_server_abilities_change_authoritative_state_and_are_one_per_lap(self) -> None:
+        car = CarSimulator(x=12.0, y=-4.0, heading=90.0)
+        nitro = car.use_ability("nitro")
+        self.assertEqual(nitro, {"x": 12.0, "y": -4.0, "z": car.z})
+        self.assertEqual(car.nitro_timer, 3.5)
+        self.assertIsNone(car.use_ability("coolant"))
+
+        car.ability_used_this_lap = False
+        car.overheat_level = 75.0
+        car.is_overheated = True
+        car.use_ability("coolant")
+        self.assertEqual(car.overheat_level, 0.0)
+        self.assertEqual(car.coolant_timer, 3.0)
+
+        car.ability_used_this_lap = False
+        car.checkpoint_x, car.checkpoint_y, car.checkpoint_heading = 3.0, 7.0, 180.0
+        car.x, car.y = 100.0, 100.0
+        car.use_ability("pitstop")
+        self.assertEqual((car.x, car.y, car.heading), (3.0, 7.0, 180.0))
+
 
 class RaceSessionTest(unittest.TestCase):
     @staticmethod

@@ -65,7 +65,7 @@ async def _run_race_countdown(room_id: str, room: Room) -> None:
 def _validated_controls(raw_controls: Any) -> dict[str, Any] | None:
     """Allow only bounded control fields; client coordinates never enter simulation."""
     # Ignore client coordinates entirely; only bounded control flags reach simulation.
-    fields = ("forward", "backward", "left", "right", "handbrake", "clutch", "engine_on", "starter_jerk")
+    fields = ("forward", "backward", "left", "right", "handbrake", "clutch", "engine_on", "starter_jerk", "off_track")
     if not isinstance(raw_controls, dict) or any(
         field in raw_controls and not isinstance(raw_controls[field], bool) for field in fields
     ):
@@ -258,6 +258,12 @@ async def _receive_room_messages(
             )
             if race_event is not None:
                 event_type = race_event.pop("type")
+                if event_type in {"CHECKPOINT", "LAP_COMPLETED"}:
+                    car = room.cars[player_id]
+                    car.checkpoint_x, car.checkpoint_y = car.x, car.y
+                    car.checkpoint_heading = car.heading
+                if event_type == "LAP_COMPLETED":
+                    room.cars[player_id].ability_used_this_lap = False
                 if event_type == "RACE_FINISHED":
                     room.state = RoomState.FINISHED
                     if race_event.get("reason") == "completed":
@@ -284,6 +290,27 @@ async def _receive_room_messages(
                 await _broadcast(list(room.players.items()), {
                     "type": event_type, "player_id": player_id, **race_event,
                 })
+        elif action == "USE_ABILITY":
+            ability = message.get("ability")
+            if ability not in {"nitro", "coolant", "pitstop", "spikes", "oil", "jump"}:
+                await _send_error(websocket, "INVALID_ABILITY", "Unknown ability")
+                continue
+            room = await room_manager.get_room(room_id)
+            if room is None or room.state is not RoomState.RACING or player_id not in room.cars:
+                await _send_error(websocket, "INVALID_STATE", "Abilities can only be used during a race")
+                continue
+            car = room.cars[player_id]
+            ability_state = car.use_ability(ability)
+            if ability_state is None:
+                await _send_error(websocket, "ABILITY_UNAVAILABLE", "Ability was already used this lap")
+                continue
+            await _broadcast(list(room.players.items()), {
+                "type": "ABILITY_USED", "player_id": player_id,
+                "ability": ability, **ability_state,
+            })
+            await _broadcast(list(room.players.items()), {
+                "type": "CAR_STATE", "player_id": player_id, "state": car.snapshot(),
+            })
         elif action == "READY":
             room = await room_manager.get_room(room_id)
             if room is None:

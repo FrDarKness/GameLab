@@ -1399,11 +1399,11 @@ class Interface:
             )
 
     @staticmethod
-    def _validated_car_state(raw_state: Any) -> dict[str, float] | None:
+    def _validated_car_state(raw_state: Any) -> dict[str, Any] | None:
         fields = ("x", "y", "z", "heading", "speed")
         if not isinstance(raw_state, dict):
             return None
-        state: dict[str, float] = {}
+        state: dict[str, Any] = {}
         for field in fields:
             value = raw_state.get(field)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -1415,6 +1415,17 @@ class Interface:
             if not math.isfinite(numeric_value) or abs(numeric_value) > 1_000_000:
                 return None
             state[field] = numeric_value
+        for field in ("engine_on", "is_off_track", "is_overheated"):
+            value = raw_state.get(field)
+            if isinstance(value, bool):
+                state[field] = value
+        value = raw_state.get("overheat_level")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+            state["overheat_level"] = max(0.0, min(100.0, float(value)))
+        for field in ("nitro_timer", "spikes_timer"):
+            value = raw_state.get(field)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+                state[field] = max(0.0, float(value))
         return state
 
     def queue_raw_room_key(self, button: str) -> None:
@@ -1649,9 +1660,21 @@ class Interface:
                     else:
                         self.race_status["text"] = f"LAP {lap}/5  |  {message.get('next_checkpoint', '')}"
             elif event_type == "ABILITY_USED":
-                if message.get("player_id") != self.player_id and message.get("ability") == "oil":
+                ability = message.get("ability")
+                player_id = message.get("player_id")
+                if ability == "oil":
                     self.game._spawn_oil_puddle(
                         Vec3(message.get("x", 0.0), message.get("y", 0.0), message.get("z", 0.0)))
+                if player_id == self.player_id:
+                    # The authoritative event confirms the effect; mirror its local visuals.
+                    if ability == "nitro":
+                        self.game.player.activate_nitro()
+                    elif ability == "coolant":
+                        self.game.player.activate_coolant()
+                    elif ability == "spikes":
+                        self.game.player.activate_spiked_tires()
+                    elif ability == "jump":
+                        self.game.player.activate_jump()
             elif event_type in {"RACE_FINISHED", "RACE_ABORTED"}:
                 self._apply_leaderboard_profiles(message.get("players"))
                 winner_id = message.get("winner_id")
