@@ -78,12 +78,15 @@ class Character:
 
             # Car.glb is already upright in Panda coordinates, with its nose
             # along local +Y; rotating it here would stand the car on its side.
-            self.visual_model = base.loader.loadModel("models/car/source/Car.glb")
-            self.visual_model.reparentTo(self.model)
+            # Keep the platform axis correction on the child so body lean in
+            # movement() can change the wrapper without cancelling that fix.
+            self.visual_model = self.model.attachNewNode("vehicle_visual_root")
+            self.vehicle_model = base.loader.loadModel("models/car/source/Car.glb")
+            self.vehicle_model.reparentTo(self.visual_model)
             if sys.platform == "win32":
-                # The Windows-loaded GLB points its nose down; roll the visual
-                # model around Panda's Y axis to match the shared car heading.
-                self.visual_model.setR(90)
+                # Windows needs another quarter-turn around Y so the tires face
+                # the road and the nose follows the shared horizontal heading.
+                self.vehicle_model.setR(180)
             self._init_ability_visuals()
         except OSError:
             print("Модель машины не найдена")

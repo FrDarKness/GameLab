@@ -23,7 +23,7 @@ class RemoteCar:
             self.visual: NodePath = game.loader.loadModel("models/car/source/Car.glb")
             if sys.platform == "win32":
                 # Keep remote cars aligned with the Windows local-car correction.
-                self.visual.setR(90)
+                self.visual.setR(180)
         except OSError:
             self.node.removeNode()
         if self.visual.isEmpty():
