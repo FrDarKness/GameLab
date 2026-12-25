@@ -3,6 +3,7 @@ from threading import Lock
 
 
 class ConnectionStatus(str, Enum):
+
     DISCONNECTED = "DISCONNECTED"
     CONNECTING = "CONNECTING"
     CONNECTED = "CONNECTED"
@@ -11,6 +12,7 @@ class ConnectionStatus(str, Enum):
 
 
 class NetworkState:
+
 
     def __init__(self) -> None:
         self._lock = Lock()

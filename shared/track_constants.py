@@ -1,0 +1,40 @@
+
+
+
+TRACK_SURFACE_Z = 2.0
+
+
+
+CAR_SPAWN_X = 15.0
+CAR_SPAWN_Y = -5.0
+CAR_SPAWN_HEADING = 90.0
+
+
+
+CAR_ROOT_GROUND_OFFSET = 0.005383
+CAR_SPAWN_Z = TRACK_SURFACE_Z + CAR_ROOT_GROUND_OFFSET
+
+
+RACE_START_CENTER = (0.0, 0.0)
+
+
+
+TRACK_ROUTE_CHECKPOINTS: tuple[tuple[str, float, float], ...] = (
+    ("first_curve", -301.0, -762.0),
+    ("west_straight", -588.0, -2308.0),
+    ("northwest_turn", -812.0, -3776.0),
+    ("return_diagonal", -712.0, -3096.0),
+    ("east_diagonal", 193.0, -1296.0),
+)
+
+TRACK_CHECKPOINT_RADIUS = 60.0
+
+
+OFF_TRACK_FRICTION = 26.0
+
+
+ENGINE_HEAT_BASE_RATE = 0.20
+ENGINE_HEAT_SPEED_RATE = 1.6
+ENGINE_NITRO_HEAT_RATE = 14.0
+ENGINE_COOLING_ON_RATE = 5.0
+ENGINE_COOLING_OFF_RATE = 6.5

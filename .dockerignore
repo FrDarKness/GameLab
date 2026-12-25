@@ -1,0 +1,10 @@
+.git
+.venv
+venv
+__pycache__
+*.py[cod]
+.idea
+.env
+**/.env
+client/game/models
+tests

@@ -4,6 +4,10 @@ import math
 import logging
 from queue import Empty, Queue
 from typing import Any
+from urllib.parse import urlsplit
+from .abilities import AbilitySystem
+from direct.gui import DirectGuiGlobals as DGG
+from .musicPlayer import MusicPlayer
 
 from direct.gui.DirectGui import DirectButton, DirectEntry, DirectFrame, DirectLabel, OnscreenText
 from panda3d.core import (
@@ -17,16 +21,18 @@ from panda3d.core import (
     LineSegs,
     TextNode,
     TransparencyAttrib,
+    Vec3
 )
 
-from client.network import ConnectionStatus, NetworkClient
+from client.network import AccountAuthClient, ConnectionStatus, NetworkClient
+from shared.track_constants import RACE_START_CENTER, TRACK_ROUTE_CHECKPOINTS
 
 logger = logging.getLogger(__name__)
+TOTAL_RACE_LAPS = 3
 
 
-# noinspection PyArgumentList
+
 class Interface:
-
     _ROOM_DIGITS = frozenset("0123456789")
 
     def __init__(self, game: Any) -> None:
@@ -35,15 +41,26 @@ class Interface:
         self.room_id: str | None = None
         self.player_id: str | None = None
         self.room_ready = False
+        self.race_started = False
+        self.race_ready_sent = False
+        self.race_over = False
         self._action_pending: str | None = None
         self._first_message: dict[str, str] = {}
         self._game_events: Queue[dict[str, Any]] = Queue()
         self._pending_room_keys: list[str] = []
         self._pending_room_snapshot: tuple[str, int] | None = None
+
+        self._leaderboard_profiles: dict[str, tuple[str, int | None]] = {}
         self._last_room_text = ""
         self._last_room_cursor = 0
         self._closed = False
         self._endpoint = os.getenv("GAMELAB_WS_URL", "ws://127.0.0.1:8000/ws/rooms")
+        self._access_token: str | None = None
+        self._auth_results: Queue[dict[str, Any]] = Queue()
+        self._auth_client = AccountAuthClient(
+            self._derive_api_base(self._endpoint), self._auth_results
+        )
+        self._pending_auth_endpoint = self._endpoint
 
         self.frame = DirectFrame(
             parent=game.aspect2d,
@@ -53,6 +70,79 @@ class Interface:
         self.title = self._label("MULTIPLAYER", 0.48, scale=0.09)
         self.status = self._label("Choose an option", 0.23, scale=0.047)
         self.room_label = self._label("", 0.05, scale=0.06)
+
+
+        self.auth_login_entry = DirectEntry(
+            parent=self.frame,
+            initialText="",
+            scale=0.065,
+            width=14,
+            numLines=1,
+            focus=0,
+            frameColor=(0.12, 0.16, 0.22, 1),
+            text_fg=(1, 1, 1, 1),
+            pos=(-0.40, 0, -0.22),
+        )
+        self.auth_password_entry = DirectEntry(
+            parent=self.frame,
+            initialText="",
+            scale=0.065,
+            width=14,
+            numLines=1,
+            focus=0,
+            obscured=1,
+            frameColor=(0.12, 0.16, 0.22, 1),
+            text_fg=(1, 1, 1, 1),
+            pos=(-0.40, 0, -0.45),
+        )
+        self.auth_server_entry = DirectEntry(
+            parent=self.frame,
+
+            initialText=self._display_server_address(self._endpoint),
+            scale=0.042,
+            width=30,
+            numLines=1,
+            focus=0,
+            frameColor=(0.12, 0.16, 0.22, 1),
+            text_fg=(1, 1, 1, 1),
+            pos=(-0.63, 0, 0.02),
+        )
+        self.auth_server_label = DirectLabel(
+            parent=self.frame,
+            text="SERVER IP:PORT",
+            text_scale=0.026,
+            text_fg=(0.72, 0.82, 0.94, 1),
+            frameColor=(0, 0, 0, 0),
+            pos=(0, 0, 0.13),
+        )
+        self.auth_login_label = DirectLabel(
+            parent=self.frame,
+            text="LOGIN",
+            text_scale=0.026,
+            text_fg=(0.72, 0.82, 0.94, 1),
+            frameColor=(0, 0, 0, 0),
+            pos=(-0.63, 0, -0.22),
+        )
+        self.auth_password_label = DirectLabel(
+            parent=self.frame,
+            text="PASSWORD",
+            text_scale=0.026,
+            text_fg=(0.72, 0.82, 0.94, 1),
+            frameColor=(0, 0, 0, 0),
+            pos=(-0.63, 0, -0.45),
+        )
+        self.auth_login_button = self._button("LOG IN", -0.34, self.login_account)
+        self.auth_register_button = self._button(
+            "CREATE ACCOUNT", -0.34, self.register_account
+        )
+        for button, x, label in (
+            (self.auth_login_button, -0.37, "LOG IN"),
+            (self.auth_register_button, 0.37, "CREATE ACCOUNT"),
+        ):
+            button["text"] = label
+            button["frameSize"] = (-0.34, 0.34, -0.075, 0.075)
+            button["text_scale"] = 0.038
+            button.setPos(x, 0, -0.61)
 
         self.single_button = self._button("SINGLE PLAYER", -0.28, self.start_single_player)
         self.multiplayer_button = self._button("MULTIPLAYER", -0.48, self.show_multiplayer)
@@ -116,8 +206,8 @@ class Interface:
             text="READY",
             text_fg=(0.5, 1.0, 0.65, 1),
             text_scale=0.045,
-            frameColor=(0.025, 0.045, 0.075, 0.85),
-            pos=(-0.92, 0, 0.9),
+            frameColor=(0.28, 0.30, 0.33, 0.92),
+            pos=(-0.92, 0, 0.78),
         )
         self.race_leave_button = DirectButton(
             parent=game.aspect2d,
@@ -129,22 +219,74 @@ class Interface:
             command=self.leave_room,
             pos=(0.82, 0, 0.9),
         )
+        self.race_ready_button = DirectButton(
+            parent=game.aspect2d,
+            text="READY TO RACE",
+            text_scale=0.038,
+            text_fg=(1, 1, 1, 1),
+            frameColor=(0.12, 0.42, 0.2, 0.95),
+            frameSize=(-0.42, 0.42, -0.07, 0.07),
+            command=self.send_ready,
+            pos=(0.0, 0, 0.9),
+        )
 
+        self.race_result_frame = DirectFrame(
+            parent=game.aspect2d,
+            frameColor=(0.025, 0.045, 0.075, 0.96),
+            frameSize=(-0.72, 0.72, -0.32, 0.32),
+            pos=(0, 0, 0.08),
+        )
+        self.race_result_title = DirectLabel(
+            parent=self.race_result_frame,
+            text="ГОНКА ЗАВЕРШЕНА",
+            text_fg=(1.0, 0.92, 0.35, 1.0),
+            text_scale=0.075,
+            frameColor=(0, 0, 0, 0),
+            pos=(0, 0, 0.13),
+        )
+        self.race_result_detail = DirectLabel(
+            parent=self.race_result_frame,
+            text="",
+            text_fg=(1, 1, 1, 1),
+            text_scale=0.04,
+            frameColor=(0, 0, 0, 0),
+            pos=(0, 0, -0.015),
+        )
+        self.race_result_exit = DirectButton(
+            parent=self.race_result_frame,
+            text="ВЫЙТИ ИЗ ГОНКИ",
+            text_scale=0.036,
+            text_fg=(1, 1, 1, 1),
+            frameColor=(0.48, 0.12, 0.12, 0.98),
+            frameSize=(-0.32, 0.32, -0.07, 0.07),
+            command=self.leave_room,
+            pos=(0, 0, -0.19),
+        )
+        self.race_result_frame.hide()
+
+
+        self.music_player = MusicPlayer(game)
         self.race_status.hide()
         self.race_leave_button.hide()
+        self.race_ready_button.hide()
+        self.race_result_frame.hide()
+
+        self.ability_system = AbilitySystem()
+        self._build_ability_ui()
 
         self._build_dashboard()
         self._build_minimap()
         self.score_label = DirectLabel(
             parent=game.aspect2d,
-            text="SCORE: 0",
+            text=f"LAPS: 0/{TOTAL_RACE_LAPS}",
             text_fg=(1.0, 0.88, 0.25, 1.0),
             text_scale=0.052,
-            frameColor=(0.025, 0.045, 0.075, 0.85),
+            frameColor=(0.28, 0.30, 0.33, 0.92),
             frameSize=(-0.26, 0.26, -0.025, 0.045),
-            pos=(-0.98, 0, 0.80),
+            pos=(-0.98, 0, 0.84),
         )
         self.score_label.hide()
+        self._build_leaderboard()
         self._set_dashboard_visible(False)
 
         if self.game.win is not None and self.game.win.hasSize():
@@ -152,22 +294,30 @@ class Interface:
             if h > 0:
                 self.update_layout(w / float(h))
 
+
         self._show_main_menu()
 
     def update_layout(self, aspect_ratio: float) -> None:
         edge_x = max(1.0, aspect_ratio)
 
+        if hasattr(self, "music_player"):
+
+            self.music_player.set_pos(0.0, 0.91)
+
         if hasattr(self, "dashboard_root"):
             self.dashboard_root.setPos(edge_x - 0.41, 0, -0.66)
+        if hasattr(self, "leaderboard_panel"):
+
+            self.leaderboard_panel.setPos(edge_x - 0.47, 0, 0.60)
 
         if hasattr(self, "minimap_root"):
             self.minimap_root.setPos(-edge_x + 0.35, 0, -0.66)
 
         if hasattr(self, "score_label"):
-            self.score_label.setPos(-edge_x + 0.35, 0, 0.80)
+            self.score_label.setPos(-edge_x + 0.35, 0, 0.84)
 
         if hasattr(self, "race_status"):
-            self.race_status.setPos(-edge_x + 0.41, 0, 0.90)
+            self.race_status.setPos(-edge_x + 0.41, 0, 0.76)
 
         if hasattr(self, "race_leave_button"):
             self.race_leave_button.setPos(edge_x - 0.51, 0, 0.90)
@@ -222,7 +372,6 @@ class Interface:
         node = GeomNode("rect_node")
         node.addGeom(geom)
         return node
-
 
     @staticmethod
     def _create_arrow_geom(size: float, color=(1, 1, 1, 1)) -> GeomNode:
@@ -279,9 +428,15 @@ class Interface:
         return (u >= -0.05) and (v >= -0.05) and (u + v <= 1.05)
 
     def is_on_track(self, world_x: float, world_y: float) -> bool:
-        if not getattr(self, "_road_triangles", None):
+        if not getattr(self, "_road_grid", None):
             return True
-        for a, b, c in self._road_triangles:
+        cell_size = self._road_grid_cell
+        gx = int(math.floor(world_x / cell_size))
+        gy = int(math.floor(world_y / cell_size))
+        candidates = self._road_grid.get((gx, gy))
+        if not candidates:
+            return False
+        for a, b, c in candidates:
             if self._point_in_triangle(world_x, world_y, a, b, c):
                 return True
         return False
@@ -357,12 +512,12 @@ class Interface:
         self.dashboard_root.attachNewNode(ticks.create())
 
         OnscreenText(text="km/h",
-            parent=self.dashboard_root,
-            pos=(dial_x, dial_z + 0.065),
-            scale=0.022,
-            fg=(0.6, 0.68, 0.78, 0.9),
-            align=TextNode.ACenter,
-        )
+                     parent=self.dashboard_root,
+                     pos=(dial_x, dial_z + 0.065),
+                     scale=0.022,
+                     fg=(0.6, 0.68, 0.78, 0.9),
+                     align=TextNode.ACenter,
+                     )
 
         self.digital_speed_label = DirectLabel(
             parent=self.dashboard_root,
@@ -517,7 +672,6 @@ class Interface:
             align=TextNode.ACenter,
         )
 
-
     def _build_minimap(self) -> None:
         self.minimap_root = self.game.aspect2d.attachNewNode("minimap_root")
         self.minimap_root.setTransparency(TransparencyAttrib.MAlpha)
@@ -574,6 +728,20 @@ class Interface:
                         road_edges.append((p1[0], p1[1], p2[0], p2[1]))
                         road_edges.append((p2[0], p2[1], p0[0], p0[1]))
 
+        self._road_grid_cell = 20.0
+        self._road_grid: dict[
+            tuple[int, int], list[tuple[tuple[float, float], tuple[float, float], tuple[float, float]]]] = {}
+        cell_size = self._road_grid_cell
+        for tri in self._road_triangles:
+            (ax, ay), (bx, by), (cx, cy) = tri
+            min_gx = int(math.floor(min(ax, bx, cx) / cell_size))
+            max_gx = int(math.floor(max(ax, bx, cx) / cell_size))
+            min_gy = int(math.floor(min(ay, by, cy) / cell_size))
+            max_gy = int(math.floor(max(ay, by, cy) / cell_size))
+            for gx in range(min_gx, max_gx + 1):
+                for gy in range(min_gy, max_gy + 1):
+                    self._road_grid.setdefault((gx, gy), []).append(tri)
+
         if all_x and all_y:
             self._map_min_x = min(all_x)
             self._map_max_x = max(all_x)
@@ -609,11 +777,32 @@ class Interface:
         )
         self.player_marker.setPos(0, 0, 0)
 
-        fx, fz = self._world_to_minimap(0.0, 0.0)
-        finish_mark = self.minimap_root.attachNewNode(
-            self._create_rect_geom(-0.005, 0.005, -0.022, 0.022, (1.0, 0.92, 0.20, 1.0))
+        fx, fz = self._world_to_minimap(*RACE_START_CENTER)
+        self.finish_marker = self.minimap_root.attachNewNode(
+            self._create_rect_geom(-0.007, 0.007, -0.012, 0.012, (1.0, 0.92, 0.20, 1.0))
         )
-        finish_mark.setPos(fx, 0, fz)
+        self.finish_marker.setPos(fx, 0, fz)
+
+
+
+        self._checkpoint_order = [name for name, _, _ in TRACK_ROUTE_CHECKPOINTS]
+        self._minimap_checkpoint_markers: dict[str, Any] = {}
+        self._completed_minimap_checkpoints: set[str] = set()
+        for index, (name, world_x, world_y) in enumerate(TRACK_ROUTE_CHECKPOINTS, start=1):
+            marker_x, marker_z = self._world_to_minimap(world_x, world_y)
+            marker = self.minimap_root.attachNewNode(
+                self._create_circle_geom(0.018, 20, (0.25, 0.75, 0.95, 1.0))
+            )
+            marker.setPos(marker_x, 0, marker_z)
+            self._minimap_checkpoint_markers[name] = marker
+            label_node = TextNode(f"minimap_checkpoint_label_{index}")
+            label_node.setText(str(index))
+            label_node.setAlign(TextNode.ACenter)
+            label_node.setTextColor(0.03, 0.06, 0.10, 1.0)
+            label_np = self.minimap_root.attachNewNode(label_node)
+            label_np.setPos(marker_x, -0.002, marker_z - 0.006)
+            label_np.setScale(0.018)
+        self._set_minimap_next_checkpoint(self._checkpoint_order[0] if self._checkpoint_order else None)
 
         OnscreenText(
             text="MAP",
@@ -631,13 +820,38 @@ class Interface:
         clamped_z = max(-0.94, min(0.94, norm_y)) * self._minimap_half_size
         return clamped_x, clamped_z
 
+    def _set_minimap_next_checkpoint(self, next_checkpoint: Any) -> None:
+
+        for name, marker in self._minimap_checkpoint_markers.items():
+            if name in self._completed_minimap_checkpoints:
+                color = (0.2, 0.9, 0.4, 1.0)
+            elif name == next_checkpoint:
+                color = (1.0, 0.78, 0.12, 1.0)
+            else:
+                color = (0.2, 0.65, 0.85, 0.9)
+            marker.setColorScale(*color)
+
+    def _reset_minimap_checkpoint_progress(self, next_checkpoint: Any = None) -> None:
+
+        self._completed_minimap_checkpoints.clear()
+        if next_checkpoint not in self._minimap_checkpoint_markers:
+            next_checkpoint = self._checkpoint_order[0] if self._checkpoint_order else None
+        self._set_minimap_next_checkpoint(next_checkpoint)
+
+    def mark_minimap_checkpoint_passed(
+        self, checkpoint_name: str, next_checkpoint: Any
+    ) -> None:
+
+        if checkpoint_name in self._minimap_checkpoint_markers:
+            self._completed_minimap_checkpoints.add(checkpoint_name)
+        self._set_minimap_next_checkpoint(next_checkpoint)
 
     def update_minimap(
-        self,
-        player_x: float,
-        player_y: float,
-        player_heading: float,
-        remote_cars: dict[str, Any] | None = None,
+            self,
+            player_x: float,
+            player_y: float,
+            player_heading: float,
+            remote_cars: dict[str, Any] | None = None,
     ) -> None:
         mx, mz = self._world_to_minimap(player_x, player_y)
         self.player_marker.setPos(mx, 0, mz)
@@ -657,7 +871,7 @@ class Interface:
                     self._create_circle_geom(0.013, 16, (0.25, 0.75, 1.0, 1.0))
                 )
                 self._remote_markers[pid] = marker
-            rpos = rcar.model.getPos(self.game.render)
+            rpos = rcar.node.getPos(self.game.render)
             rx, rz = self._world_to_minimap(rpos.getX(), rpos.getY())
             marker.setPos(rx, 0, rz)
 
@@ -665,11 +879,88 @@ class Interface:
         if visible:
             self.dashboard_root.show()
             self.minimap_root.show()
-            self.score_label.show()
+            self.ability_slot_frame.show()
+
+
+            if self.room_ready or self.race_started:
+                self.score_label.hide()
+            else:
+                self.score_label.show()
         else:
             self.dashboard_root.hide()
             self.minimap_root.hide()
+            self.ability_slot_frame.hide()
+            self.choice_overlay.hide()
+            self.off_track_label.hide()
             self.score_label.hide()
+
+    def _build_leaderboard(self) -> None:
+
+        self.leaderboard_panel = DirectFrame(
+            parent=self.game.aspect2d,
+            frameColor=(0.025, 0.045, 0.075, 0.88),
+            frameSize=(-0.44, 0.44, -0.16, 0.16),
+            pos=(0, 0, 0.60),
+        )
+        DirectLabel(
+            parent=self.leaderboard_panel,
+            text="PLAYER WINS",
+            text_scale=0.028,
+            text_fg=(0.75, 0.86, 1.0, 1),
+            frameColor=(0, 0, 0, 0),
+            pos=(0, 0, 0.105),
+        )
+        self.leaderboard_rows = [
+            DirectLabel(
+                parent=self.leaderboard_panel,
+                text="",
+                text_scale=0.027,
+                text_fg=(1, 1, 1, 1),
+                frameColor=(0, 0, 0, 0),
+                pos=(0, 0, z),
+            )
+            for z in (0.035, -0.055)
+        ]
+        self.leaderboard_panel.hide()
+
+    def _apply_leaderboard_profiles(self, profiles: Any) -> None:
+
+        if not isinstance(profiles, list):
+            return
+        for profile in profiles:
+            if not isinstance(profile, dict):
+                continue
+            player_id = profile.get("player_id")
+            login = profile.get("login")
+            wins = profile.get("wins")
+            if (
+                not isinstance(player_id, str)
+                or not isinstance(login, str)
+                or (wins is not None and (isinstance(wins, bool) or not isinstance(wins, int) or wins < 0))
+            ):
+                continue
+            self._leaderboard_profiles[player_id] = (login, wins)
+        self._refresh_leaderboard()
+
+    def _refresh_leaderboard(self) -> None:
+
+        players = list(self._leaderboard_profiles.items())
+        players.sort(key=lambda item: item[0] != self.player_id)
+        for index, row in enumerate(self.leaderboard_rows):
+            if index >= len(players):
+                row["text"] = ""
+                continue
+            player_id, (login, wins) = players[index]
+            marker = " (YOU)" if player_id == self.player_id else ""
+            win_text = str(wins) if wins is not None else "-"
+            row["text"] = f"{login[:14]}{marker}   {win_text} W"
+
+    def _set_leaderboard_visible(self, visible: bool) -> None:
+        if visible:
+            self._refresh_leaderboard()
+            self.leaderboard_panel.show()
+        else:
+            self.leaderboard_panel.hide()
 
     def update_engine(self, is_on: bool) -> None:
         if is_on:
@@ -712,14 +1003,156 @@ class Interface:
         self.gear_label["text"] = f"{gear_text} [C]" if clutch else gear_text
 
     def update_score(self, score: int) -> None:
-        self.score_label["text"] = f"SCORE: {score}"
+        self.score_label["text"] = f"LAPS: {score}/{TOTAL_RACE_LAPS}"
+
+    def _build_ability_ui(self) -> None:
+        self.ability_slot_frame = DirectFrame(
+            parent=self.game.aspect2d,
+            frameColor=(0.04, 0.06, 0.10, 0.92),
+            frameSize=(-0.15, 0.15, -0.15, 0.15),
+            pos=(0.0, 0, -0.78),
+        )
+        self.ability_icon_bg = self.ability_slot_frame.attachNewNode(
+            self._create_rect_geom(-0.11, 0.11, -0.07, 0.11, (0.18, 0.22, 0.28, 1.0))
+        )
+        self.ability_icon_text = DirectLabel(
+            parent=self.ability_slot_frame,
+            text="—",
+            text_scale=0.065,
+            text_fg=(1, 1, 1, 1),
+            frameColor=(0, 0, 0, 0),
+            pos=(0.0, 0, 0.005),
+        )
+        self.ability_name_label = DirectLabel(
+            parent=self.ability_slot_frame,
+            text="[R] ПУСТО",
+            text_scale=0.026,
+            text_fg=(0.85, 0.90, 0.98, 1.0),
+            frameColor=(0, 0, 0, 0),
+            pos=(0.0, 0, -0.12),
+        )
+        self.ability_slot_frame.hide()
+
+        self.off_track_label = DirectLabel(
+            parent=self.game.aspect2d,
+            text="",
+            text_scale=0.055,
+            text_fg=(1.0, 0.3, 0.25, 1.0),
+            frameColor=(0.05, 0.02, 0.02, 0.88),
+            frameSize=(-0.55, 0.55, -0.04, 0.06),
+            pos=(0.0, 0, 0.35),
+        )
+        self.off_track_label.hide()
+
+        self.choice_overlay = DirectFrame(
+            parent=self.game.aspect2d,
+            frameColor=(0.02, 0.03, 0.06, 0.82),
+            frameSize=(-0.78, 0.78, -0.34, 0.38),
+            pos=(0.0, 0, 0.12),
+        )
+        DirectLabel(
+            parent=self.choice_overlay,
+            text="НОВЫЙ КРУГ: ВЫБЕРИТЕ СПОСОБНОСТЬ",
+            text_scale=0.042,
+            text_fg=(1.0, 0.88, 0.25, 1.0),
+            frameColor=(0, 0, 0, 0),
+            pos=(0.0, 0, 0.29),
+        )
+        self.choice_cards: list[dict[str, Any]] = []
+        for idx, x_pos in enumerate((-0.37, 0.37)):
+            card_btn = DirectButton(
+                parent=self.choice_overlay,
+                text="",
+                frameColor=(0.08, 0.14, 0.22, 0.98),
+                frameSize=(-0.33, 0.33, -0.28, 0.24),
+                pos=(x_pos, 0, -0.02),
+                command=self.select_ability_choice,
+                extraArgs=[idx],
+            )
+            icon_box = card_btn.attachNewNode(
+                self._create_rect_geom(-0.10, 0.10, 0.04, 0.20, (0.3, 0.5, 0.8, 1.0))
+            )
+            tag_lbl = DirectLabel(
+                parent=card_btn,
+                text="N2O",
+                text_scale=0.05,
+                text_fg=(1, 1, 1, 1),
+                frameColor=(0, 0, 0, 0),
+                pos=(0.0, 0, 0.105),
+                state=DGG.DISABLED,
+            )
+            title_lbl = DirectLabel(
+                parent=card_btn,
+                text="",
+                text_scale=0.034,
+                text_fg=(1, 1, 1, 1),
+                frameColor=(0, 0, 0, 0),
+                pos=(0.0, 0, -0.02),
+                state=DGG.DISABLED,
+            )
+            desc_lbl = DirectLabel(
+                parent=card_btn,
+                text="",
+                text_scale=0.025,
+                text_fg=(0.82, 0.88, 0.95, 1.0),
+                frameColor=(0, 0, 0, 0),
+                pos=(0.0, 0, -0.13),
+                state=DGG.DISABLED,
+            )
+            self.choice_cards.append({
+                "btn": card_btn,
+                "icon_box": icon_box,
+                "tag": tag_lbl,
+                "title": title_lbl,
+                "desc": desc_lbl,
+            })
+        self.choice_overlay.hide()
+
+    def offer_lap_abilities(self, lap: int) -> None:
+        if lap == self.ability_system.last_offered_lap:
+            return
+
+        self.ability_system.equipped = None
+        self.ability_system.is_used = False
+        self._reset_ability_slot_ui()
+        choices = self.ability_system.roll_choices_for_lap(lap)
+        for idx, ability in enumerate(choices):
+            card = self.choice_cards[idx]
+            card["icon_box"].setColorScale(*ability.color)
+            card["tag"]["text"] = ability.tag
+            card["title"]["text"] = ability.name
+            card["desc"]["text"] = ability.desc
+        self.choice_overlay.show()
+
+    def _reset_ability_slot_ui(self) -> None:
+        self.ability_icon_bg.setColorScale(0.18, 0.22, 0.28, 1.0)
+        self.ability_icon_text["text"] = "—"
+        self.ability_name_label["text"] = "[R] ПУСТО"
+        self.choice_overlay.hide()
+
+    def select_ability_choice(self, index: int) -> None:
+        ability = self.ability_system.equip_by_index(index)
+        if not ability:
+            return
+        self.ability_icon_bg.setColorScale(*ability.color)
+        self.ability_icon_text["text"] = ability.tag
+        self.ability_name_label["text"] = f"[R] {ability.name}"
+        self.choice_overlay.hide()
+
+    def consume_equipped_ability(self) -> str | None:
+        ability = self.ability_system.consume()
+        if not ability:
+            return None
+        self.ability_icon_bg.setColorScale(0.15, 0.17, 0.20, 0.7)
+        self.ability_name_label["text"] = "ИСПОЛЬЗОВАНО"
+        return ability.id
 
     def _label(self, text: str, y: float, *, scale: float) -> DirectLabel:
         return DirectLabel(
             parent=self.frame,
             text=text,
             text_fg=(0.92, 0.96, 1, 1),
-            text_align=0,
+            text_align=TextNode.ACenter,
             text_scale=scale,
             frameColor=(0, 0, 0, 0),
             pos=(0, 0, y),
@@ -740,14 +1173,154 @@ class Interface:
     def _set_visible(self, widget: Any, visible: bool) -> None:
         widget.show() if visible else widget.hide()
 
+    @staticmethod
+    def _display_server_address(value: str) -> str:
+
+        candidate = value.strip()
+        parsed = urlsplit(candidate if "://" in candidate else f"//{candidate}")
+        return parsed.netloc or candidate
+
+    @staticmethod
+    def _normalize_websocket_url(value: str) -> str | None:
+
+        candidate = value.strip()
+        if not candidate:
+            return None
+        if "://" in candidate:
+            parsed = urlsplit(candidate)
+            scheme = parsed.scheme
+            if scheme not in {"ws", "wss"}:
+                return None
+        else:
+            parsed = urlsplit(f"//{candidate}")
+            scheme = "ws"
+        if not parsed.netloc or parsed.hostname is None:
+            return None
+        if parsed.username or parsed.password or parsed.fragment:
+            return None
+        try:
+            port = parsed.port
+        except ValueError:
+            return None
+        path = parsed.path.rstrip("/")
+        if (
+            port is None
+            or not 1 <= port <= 65535
+            or path not in {"", "/ws/rooms"}
+            or parsed.query
+        ):
+            return None
+        return f"{scheme}://{parsed.netloc}/ws/rooms"
+
+    @staticmethod
+    def _derive_api_base(websocket_url: str) -> str:
+
+        parsed = urlsplit(websocket_url)
+        scheme = {"ws": "http", "wss": "https"}.get(parsed.scheme, "http")
+        if not parsed.netloc:
+            return "http://127.0.0.1:8000"
+        return f"{scheme}://{parsed.netloc}"
+
+    def _show_auth_screen(self) -> None:
+
+        self.game.gameplay_active = False
+        self.game.render.hide()
+        self._set_leaderboard_visible(False)
+        self.frame.show()
+        self.title["text"] = "ACCOUNT LOGIN"
+
+        self.title.setPos(0, 0, 0.48)
+        self.status.setPos(0, 0, 0.23)
+        self.back_button.setPos(-0.61, 0, 0.60)
+        self.back_button.setScale(0.45)
+        self.status["text"] = "Log in or create an account"
+        self.room_label["text"] = ""
+        for widget in (self.single_button, self.multiplayer_button):
+            self._set_visible(widget, False)
+        for widget in (
+            self.create_button,
+            self.room_entry,
+            self.join_button,
+            self.leave_button,
+        ):
+            self._set_visible(widget, False)
+        for widget in (
+            self.auth_login_entry,
+            self.auth_password_entry,
+            self.auth_server_entry,
+            self.auth_server_label,
+            self.auth_login_label,
+            self.auth_password_label,
+            self.auth_login_button,
+            self.auth_register_button,
+        ):
+            self._set_visible(widget, True)
+        self._set_visible(self.back_button, True)
+        self.auth_login_entry["focus"] = 1
+        self.auth_password_entry["focus"] = 0
+        self.race_status.hide()
+        self.race_leave_button.hide()
+        self.race_ready_button.hide()
+        self._set_keypad_visible(False)
+        self._set_dashboard_visible(False)
+
+    def login_account(self) -> None:
+        self._submit_account_auth(register=False)
+
+    def register_account(self) -> None:
+        self._submit_account_auth(register=True)
+
+    def _submit_account_auth(self, *, register: bool) -> None:
+        endpoint = self._normalize_websocket_url(self.auth_server_entry.get())
+        if endpoint is None:
+            self.status["text"] = "Enter a valid server IP:port"
+            return
+        login = self.auth_login_entry.get().strip()
+        password = self.auth_password_entry.get()
+        if not login or not password:
+            self.status["text"] = "Enter both login and password"
+            return
+        if register and len(password) < 8:
+            self.status["text"] = "Password must be at least 8 characters"
+            return
+        self._pending_auth_endpoint = endpoint
+        self._auth_client = AccountAuthClient(
+            self._derive_api_base(endpoint), self._auth_results
+        )
+        if not self._auth_client.submit(login, password, register=register):
+            self.status["text"] = "Account request is already in progress"
+            return
+        self.auth_login_button["state"] = DGG.DISABLED
+        self.auth_register_button["state"] = DGG.DISABLED
+        self.status["text"] = "Creating account…" if register else "Logging in…"
+
     def _show_main_menu(self) -> None:
-        self.title["text"] = "GAMELAB"
+        self.title["text"] = "DEATH RACES"
+        self._set_leaderboard_visible(False)
+        self.title.setPos(0, 0, 0.48)
+        self.back_button.setPos(-0.38, 0, -0.60)
+        self.back_button.setScale(0.75)
         self.status["text"] = "Select a game mode"
         self.room_label["text"] = ""
         self.room_entry["focus"] = 0
+        self.auth_login_entry["focus"] = 0
+        self.auth_password_entry["focus"] = 0
         self._remember_room_entry()
         self.race_status.hide()
         self.race_leave_button.hide()
+        for widget in (
+            self.auth_login_entry,
+            self.auth_password_entry,
+            self.auth_server_entry,
+            self.auth_server_label,
+            self.auth_login_label,
+            self.auth_password_label,
+            self.auth_login_button,
+            self.auth_register_button,
+        ):
+            self._set_visible(widget, False)
+        self.auth_login_button["state"] = DGG.NORMAL
+        self.auth_register_button["state"] = DGG.NORMAL
         for widget in (self.single_button, self.multiplayer_button):
             self._set_visible(widget, True)
         for widget in (self.create_button, self.room_entry, self.join_button, self.leave_button, self.back_button):
@@ -759,7 +1332,28 @@ class Interface:
         self._show_main_menu()
 
     def show_multiplayer(self) -> None:
+
+        if not self._access_token:
+            self._show_auth_screen()
+            return
         self.title["text"] = "MULTIPLAYER"
+        self.title.setPos(0, 0, 0.48)
+        self.back_button.setPos(-0.38, 0, -0.60)
+        self.back_button.setScale(0.75)
+
+        self.auth_login_entry["focus"] = 0
+        self.auth_password_entry["focus"] = 0
+        for widget in (
+            self.auth_login_entry,
+            self.auth_password_entry,
+            self.auth_server_entry,
+            self.auth_server_label,
+            self.auth_login_label,
+            self.auth_password_label,
+            self.auth_login_button,
+            self.auth_register_button,
+        ):
+            self._set_visible(widget, False)
         self.status["text"] = "Create or join a room"
         self.room_label["text"] = ""
         for widget in (self.single_button, self.multiplayer_button):
@@ -777,28 +1371,50 @@ class Interface:
             )
 
     def start_single_player(self) -> None:
+        self._set_leaderboard_visible(False)
         self.room_ready = False
+        self.race_started = False
+        self.race_ready_sent = False
+        self.race_over = False
+        self.game.reset_car_for_race()
+        self.update_score(0)
+        self.ability_system.reset()
+        self._reset_ability_slot_ui()
+        self.game.player.reset_abilities()
+        self.game._ability_lap = 0
+        self.game._ability_sector = 0
+        self.game._was_on_finish_line = True
+        self._reset_minimap_checkpoint_progress()
+        self.offer_lap_abilities(0)
+        if hasattr(self, "music_player"):
+            self.music_player.shuffle_and_start()
         self.game.gameplay_active = True
         self.game.render.show()
         self.frame.hide()
+        self.engine_button.show()
         self._set_dashboard_visible(True)
 
     def _enter_race_view(self) -> None:
         self.game.gameplay_active = True
         self.game.render.show()
         self.frame.hide()
-        self.race_status["text"] = f"READY  |  ROOM {self.room_id or ''}"
+        self.race_status["text"] = f"READY 0/2  |  ROOM {self.room_id or ''}"
+        self.race_result_frame.hide()
         self.race_status.show()
         self.race_leave_button.show()
+        self.race_ready_button.show()
         self._set_dashboard_visible(True)
-
+        self._set_leaderboard_visible(True)
 
     def _return_to_room_lobby(self, status: str) -> None:
         self.game.gameplay_active = False
         self.game.render.hide()
         self.race_status.hide()
+        self.race_result_frame.hide()
         self.race_leave_button.hide()
+        self.race_ready_button.hide()
         self._set_dashboard_visible(False)
+        self._set_leaderboard_visible(False)
         self.frame.show()
         self.title["text"] = "ROOM LOBBY"
         self.status["text"] = status
@@ -815,10 +1431,24 @@ class Interface:
             except Empty:
                 return events
 
-    def send_car_state(self, state: dict[str, float]) -> bool:
+    def send_car_controls(self, controls: dict[str, Any]) -> bool:
         if not self.room_ready or self.network is None:
             return False
-        return self.network.send_message({"action": "CAR_STATE", "state": state})
+        return self.network.send_message({"action": "CAR_CONTROLS", "controls": controls})
+
+    def request_car_recovery(self) -> bool:
+
+        if not self.room_ready or self.network is None:
+            return False
+        return self.network.send_message({"action": "RECOVER_CAR"})
+
+    def send_ready(self) -> None:
+        if self.race_ready_sent or self.network is None or not self.room_ready:
+            return
+        if self.network.send_message({"action": "READY"}):
+            self.race_ready_sent = True
+            self.race_ready_button["text"] = "READY ✓"
+            self.race_ready_button["frameColor"] = (0.14, 0.52, 0.24, 0.95)
 
     def create_room(self) -> None:
         self._connect_for_room({"action": "CREATE"}, "Creating room…")
@@ -892,11 +1522,11 @@ class Interface:
             )
 
     @staticmethod
-    def _validated_car_state(raw_state: Any) -> dict[str, float] | None:
+    def _validated_car_state(raw_state: Any) -> dict[str, Any] | None:
         fields = ("x", "y", "z", "heading", "speed")
         if not isinstance(raw_state, dict):
             return None
-        state: dict[str, float] = {}
+        state: dict[str, Any] = {}
         for field in fields:
             value = raw_state.get(field)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -908,6 +1538,24 @@ class Interface:
             if not math.isfinite(numeric_value) or abs(numeric_value) > 1_000_000:
                 return None
             state[field] = numeric_value
+        for field in ("engine_on", "is_off_track", "is_overheated", "recovered"):
+            value = raw_state.get(field)
+            if isinstance(value, bool):
+                state[field] = value
+        value = raw_state.get("overheat_level")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+            state["overheat_level"] = max(0.0, min(100.0, float(value)))
+        for field in ("nitro_timer",):
+            value = raw_state.get(field)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+                state[field] = max(0.0, float(value))
+        for field in ("velocity_x", "velocity_y"):
+            value = raw_state.get(field)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+                state[field] = max(-1_000_000.0, min(1_000_000.0, float(value)))
+        value = raw_state.get("off_track_timer")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+            state["off_track_timer"] = max(0.0, float(value))
         return state
 
     def queue_raw_room_key(self, button: str) -> None:
@@ -964,17 +1612,25 @@ class Interface:
         self._last_room_cursor = self.room_entry.getCursorPosition()
 
     def _connect_for_room(self, request: dict[str, str], status: str) -> None:
+        if not self._access_token:
+            self.status["text"] = "Log in from the account screen first"
+            return
         if self.network is not None:
             if self.network.state.status not in (ConnectionStatus.STOPPED, ConnectionStatus.DISCONNECTED):
                 self.status["text"] = "A room connection is already active"
                 return
             self.network.disconnect(timeout=0)
-        self.network = NetworkClient(self._endpoint)
+        self.network = NetworkClient(self._endpoint, auth_token=self._access_token)
+        self._leaderboard_profiles.clear()
+        self._refresh_leaderboard()
         self._action_pending = request["action"]
         self._first_message = request
         self.room_id = request.get("room_id")
         self.player_id = None
         self.room_ready = False
+        self.race_started = False
+        self.race_ready_sent = False
+        self.race_over = False
         self.status["text"] = status
         self._show_lobby()
         self.network.connect()
@@ -983,6 +1639,7 @@ class Interface:
         self.game.gameplay_active = False
         self.game.render.hide()
         self._set_dashboard_visible(False)
+        self._set_leaderboard_visible(False)
         self.frame.show()
         self.title["text"] = "ROOM LOBBY"
         self._set_visible(self.single_button, False)
@@ -992,12 +1649,16 @@ class Interface:
         self.room_entry["focus"] = 0
         self._set_keypad_visible(False)
         self.race_status.hide()
+        self.race_result_frame.hide()
         self.race_leave_button.hide()
         self._set_visible(self.leave_button, True)
 
     def leave_room(self) -> None:
         self._publish_game_event("ROOM_LEFT")
         self.room_ready = False
+        self.race_started = False
+        self.race_ready_sent = False
+        self.race_over = False
         if self.network is not None:
             self.network.disconnect(timeout=0)
             self.network = None
@@ -1005,7 +1666,9 @@ class Interface:
         self.room_id = None
         self.player_id = None
         self.race_status.hide()
+        self.race_result_frame.hide()
         self.race_leave_button.hide()
+        self.race_ready_button.hide()
         self.frame.show()
         self._show_main_menu()
         self.game.gameplay_active = False
@@ -1013,8 +1676,11 @@ class Interface:
         self._set_dashboard_visible(False)
 
     def update(self) -> None:
+        if hasattr(self, "music_player"):
+            self.music_player.update()
         self._flush_raw_room_keys()
         self._remember_room_entry()
+        self._process_auth_results()
         if self.network is None:
             return
         for message in self.network.drain_messages():
@@ -1033,6 +1699,7 @@ class Interface:
                     continue
                 self.room_id = room_id
                 self.player_id = player_id
+                self._apply_leaderboard_profiles(message.get("players"))
                 self._set_room_waiting()
             elif event_type == "ROOM_JOINED":
                 room_id = message.get("room_id")
@@ -1050,8 +1717,14 @@ class Interface:
                     continue
                 self.room_id = room_id
                 self.player_id = player_id
+                self._apply_leaderboard_profiles(message.get("players"))
                 self.room_ready = message.get("state") == "READY"
                 if self.room_ready:
+                    self.race_started = False
+                    self.race_ready_sent = False
+                    self.race_over = False
+                    self.race_ready_button["text"] = "READY TO RACE"
+                    self.race_ready_button["frameColor"] = (0.12, 0.42, 0.2, 0.95)
                     for other_id in other_player_ids:
                         self._publish_game_event("PLAYER_JOINED", player_id=other_id)
                     self._enter_race_view()
@@ -1059,8 +1732,15 @@ class Interface:
                 joined_player_id = message.get("player_id")
                 if not isinstance(joined_player_id, str) or joined_player_id == self.player_id:
                     continue
+                profile = message.get("profile")
+                self._apply_leaderboard_profiles([profile])
                 self.room_id = str(message.get("room_id", self.room_id or ""))
                 self.room_ready = message.get("state") == "READY"
+                self.race_started = False
+                self.race_ready_sent = False
+                self.race_over = False
+                self.race_ready_button["text"] = "READY TO RACE"
+                self.race_ready_button["frameColor"] = (0.12, 0.42, 0.2, 0.95)
                 self.status["text"] = "READY — second player connected"
                 self.room_label["text"] = f"ROOM {self.room_id}"
                 if self.room_ready:
@@ -1069,18 +1749,111 @@ class Interface:
             elif event_type == "PLAYER_LEFT":
                 left_player_id = message.get("player_id")
                 if isinstance(left_player_id, str) and left_player_id != self.player_id:
+                    self._leaderboard_profiles.pop(left_player_id, None)
+                    self._refresh_leaderboard()
                     self._publish_game_event("PLAYER_LEFT", player_id=left_player_id)
                 self.room_ready = False
-                self._return_to_room_lobby("Waiting for second player…")
+                if not self.race_over:
+                    self._return_to_room_lobby("Waiting for second player…")
             elif event_type == "CAR_STATE":
                 player_id = message.get("player_id")
                 state = self._validated_car_state(message.get("state"))
-                if not isinstance(player_id, str) or player_id == self.player_id or state is None:
+                if not isinstance(player_id, str) or state is None:
                     logger.warning("Ignoring malformed CAR_STATE message: %r", message)
                     continue
                 self._publish_game_event(
                     "CAR_STATE", player_id=player_id, state=state
                 )
+            elif event_type == "PLAYER_READY":
+                if message.get("player_id") == self.player_id:
+                    self.race_ready_sent = True
+                self.race_status["text"] = (
+                    f"READY {message.get('ready_count', 0)}/2  |  ROOM {self.room_id or ''}"
+                )
+            elif event_type == "COUNTDOWN":
+                self.race_status["text"] = f"STARTING IN {message.get('seconds', '?')}"
+            elif event_type == "RACE_STARTED":
+
+
+                local_state = None
+                cars = message.get("cars")
+                if isinstance(cars, list):
+                    for car_entry in cars:
+                        if not isinstance(car_entry, dict):
+                            continue
+                        if car_entry.get("player_id") == self.player_id:
+                            local_state = self._validated_car_state(car_entry.get("state"))
+                            break
+                self.game.reset_car_for_race(local_state)
+                self.ability_system.reset()
+                self._reset_ability_slot_ui()
+                self._reset_minimap_checkpoint_progress()
+                self.race_started = True
+                self.update_score(0)
+                self.offer_lap_abilities(0)
+                if hasattr(self, "music_player"):
+                    self.music_player.shuffle_and_start()
+                self.race_status["text"] = f"GO!  |  LAP 0/{TOTAL_RACE_LAPS}"
+                self.race_ready_button.hide()
+            elif event_type in {"CHECKPOINT", "LAP_STARTED", "LAP_COMPLETED"}:
+                player_id = message.get("player_id")
+                lap = message.get("lap", 0)
+                if player_id == self.player_id:
+                    if event_type in {"LAP_STARTED", "LAP_COMPLETED"}:
+                        self.offer_lap_abilities(lap)
+                    if event_type == "CHECKPOINT":
+                        checkpoint_name = message.get("checkpoint")
+                        if isinstance(checkpoint_name, str):
+                            self.mark_minimap_checkpoint_passed(
+                                checkpoint_name, message.get("next_checkpoint")
+                            )
+                        else:
+                            self._set_minimap_next_checkpoint(message.get("next_checkpoint"))
+
+                        self.race_status["text"] = f"LAP {lap}/{TOTAL_RACE_LAPS}"
+                    else:
+                        self._reset_minimap_checkpoint_progress(message.get("next_checkpoint"))
+                        if event_type == "LAP_COMPLETED":
+                            self.update_score(lap)
+                        self.race_status["text"] = f"LAP {lap}/{TOTAL_RACE_LAPS}"
+            elif event_type == "ABILITY_USED":
+                ability = message.get("ability")
+                player_id = message.get("player_id")
+                if ability == "oil":
+                    self.game._spawn_oil_puddle(
+                        Vec3(message.get("x", 0.0), message.get("y", 0.0), message.get("z", 0.0)))
+                if player_id == self.player_id:
+
+                    if ability == "nitro":
+                        self.game.player.activate_nitro()
+                    elif ability == "coolant":
+                        self.game.player.activate_coolant()
+            elif event_type in {"RACE_FINISHED", "RACE_ABORTED"}:
+                self._apply_leaderboard_profiles(message.get("players"))
+                winner_id = message.get("winner_id")
+                if event_type == "RACE_ABORTED":
+                    self.race_started = False
+                    self.room_ready = False
+                    self.race_over = False
+                    self._return_to_room_lobby("Race cancelled: player disconnected")
+                    continue
+                winner_profile = self._leaderboard_profiles.get(winner_id)
+                winner_name = winner_profile[0] if winner_profile else "Player"
+                if message.get("reason") == "opponent_disconnected":
+                    result_text = f"{winner_name} ПОБЕДИЛ — СОПЕРНИК ОТКЛЮЧИЛСЯ"
+                elif isinstance(winner_id, str):
+                    result_text = f"{winner_name} ПОБЕДИЛ!  |  {TOTAL_RACE_LAPS} КРУГОВ"
+                else:
+                    result_text = "ГОНКА ЗАВЕРШЕНА"
+                self.race_started = False
+                self.room_ready = False
+                self.race_over = True
+                self._set_dashboard_visible(False)
+                self.race_status.hide()
+                self.race_leave_button.hide()
+                self.race_ready_button.hide()
+                self.race_result_detail["text"] = result_text
+                self.race_result_frame.show()
             elif event_type == "ERROR":
                 self.status["text"] = str(message.get("detail", "Room request failed"))
                 self._action_pending = None
@@ -1096,6 +1869,31 @@ class Interface:
         if self.network.state.status is ConnectionStatus.CONNECTING and self._action_pending:
             self.status["text"] = "Connecting to server…"
 
+    def _process_auth_results(self) -> None:
+
+        while True:
+            try:
+                result = self._auth_results.get_nowait()
+            except Empty:
+                return
+            self.auth_login_button["state"] = DGG.NORMAL
+            self.auth_register_button["state"] = DGG.NORMAL
+            if result.get("type") == "AUTH_SUCCESS":
+                token = result.get("access_token")
+                login = result.get("login")
+                if not isinstance(token, str) or not isinstance(login, str):
+                    self.status["text"] = "Server returned an invalid login response"
+                    continue
+
+                self._access_token = token
+                self._endpoint = self._pending_auth_endpoint
+                self.auth_password_entry.enterText("")
+
+                self.show_multiplayer()
+                self.status["text"] = f"Welcome, {login}"
+            else:
+                self.status["text"] = str(result.get("detail", "Login failed"))
+
     def _set_room_waiting(self) -> None:
         self.status["text"] = "Waiting for second player…"
         self.room_label["text"] = f"ROOM {self.room_id}"
@@ -1104,9 +1902,10 @@ class Interface:
         if self._closed:
             return
         self._closed = True
+        if hasattr(self, "music_player"):
+            self.music_player.destroy()
         if self.network is not None:
             self.network.disconnect(timeout=0)
         self.frame.destroy()
         self.dashboard_root.removeNode()
         self.minimap_root.removeNode()
-

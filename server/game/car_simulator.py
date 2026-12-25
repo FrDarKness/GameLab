@@ -1,0 +1,237 @@
+
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Any
+
+from shared.driving_physics import (
+    GEAR_SPECS as SHARED_GEAR_SPECS,
+    DrivingMotionInput,
+    DrivingMotionState,
+    advance_driving_motion,
+)
+from shared.track_constants import (
+    CAR_SPAWN_Z,
+    ENGINE_COOLING_OFF_RATE,
+    ENGINE_COOLING_ON_RATE,
+    ENGINE_HEAT_BASE_RATE,
+    ENGINE_HEAT_SPEED_RATE,
+    ENGINE_NITRO_HEAT_RATE,
+)
+
+
+@dataclass
+class CarSimulator:
+
+
+
+    x: float = 0.0
+    y: float = 0.0
+
+    z: float = CAR_SPAWN_Z
+    heading: float = 0.0
+    speed: float = 0.0
+    velocity_x: float = 0.0
+    velocity_y: float = 0.0
+    steer_angle: float = 0.0
+    yaw_rate: float = 0.0
+    gear: int = 0
+    engine_on: bool = False
+    starter_jerk_timer: float = 0.0
+    is_off_track: bool = False
+    off_track_timer: float = 0.0
+    overheat_level: float = 0.0
+    is_overheated: bool = False
+    coolant_timer: float = 0.0
+    nitro_timer: float = 0.0
+    ability_used_this_lap: bool = False
+    checkpoint_x: float = 0.0
+    checkpoint_y: float = 0.0
+    checkpoint_heading: float = 0.0
+    just_recovered: bool = False
+
+    GEAR_SPECS = SHARED_GEAR_SPECS
+
+    def snapshot(self) -> dict[str, Any]:
+
+        return {
+            "x": self.x,
+            "y": self.y,
+            "z": self.z,
+            "heading": self.heading,
+            "speed": self.speed,
+            "velocity_x": self.velocity_x,
+            "velocity_y": self.velocity_y,
+            "engine_on": self.engine_on,
+            "is_off_track": self.is_off_track,
+            "off_track_timer": self.off_track_timer,
+            "overheat_level": self.overheat_level,
+            "is_overheated": self.is_overheated,
+            "nitro_timer": self.nitro_timer,
+            "recovered": self.just_recovered,
+        }
+
+    def update(self, controls: dict[str, Any], dt: float) -> dict[str, Any]:
+
+        dt = min(max(dt, 0.0), 0.1)
+        self.just_recovered = False
+        gear = controls.get("gear", self.gear)
+        if isinstance(gear, int) and not isinstance(gear, bool) and gear in self.GEAR_SPECS:
+            self.gear = gear
+        was_off_track = self.is_off_track
+        self.is_off_track = controls.get("off_track", False) is True
+        if self.is_off_track:
+
+            self.engine_on = False
+            self.starter_jerk_timer = 0.0
+        else:
+            self.engine_on = controls.get("engine_on", self.engine_on) is True
+        if self.is_off_track:
+            self.off_track_timer += dt
+
+            if not was_off_track:
+                self.engine_on = False
+            if self.off_track_timer >= 5.0:
+                self.recover_to_checkpoint()
+        else:
+            self.off_track_timer = 0.0
+        if controls.get("starter_jerk") is True and not self.is_off_track:
+            self.starter_jerk_timer = 0.35
+        self.nitro_timer = max(0.0, self.nitro_timer - dt)
+        if self.nitro_timer > 0.0:
+            self.speed = min(165.0, self.speed + 55.0 * dt)
+
+
+        if self.is_overheated and self.overheat_level > 30.0:
+            self.engine_on = False
+        if self.coolant_timer > 0.0:
+            self.coolant_timer = max(0.0, self.coolant_timer - dt)
+            self.overheat_level = 0.0
+            self.is_overheated = False
+        elif (self.engine_on and controls.get("forward") is True) or self.nitro_timer > 0.0:
+            heat_rate = ENGINE_HEAT_BASE_RATE + min(1.0, abs(self.speed) / 140.0) * ENGINE_HEAT_SPEED_RATE
+            if self.nitro_timer > 0.0:
+                heat_rate += ENGINE_NITRO_HEAT_RATE
+            self.overheat_level = min(100.0, self.overheat_level + heat_rate * dt)
+            if self.overheat_level >= 100.0:
+                self.engine_on = False
+                self.is_overheated = True
+                self.nitro_timer = 0.0
+        else:
+            cooling_rate = ENGINE_COOLING_OFF_RATE if not self.engine_on else ENGINE_COOLING_ON_RATE
+            self.overheat_level = max(0.0, self.overheat_level - cooling_rate * dt)
+            if self.is_overheated and self.overheat_level <= 30.0:
+                self.is_overheated = False
+
+        motion_result = advance_driving_motion(
+            DrivingMotionState(
+                x=self.x,
+                y=self.y,
+                heading=self.heading,
+                speed=self.speed,
+                velocity_x=self.velocity_x,
+                velocity_y=self.velocity_y,
+                steer_angle=self.steer_angle,
+                yaw_rate=self.yaw_rate,
+            ),
+            DrivingMotionInput(
+                gear=self.gear,
+                engine_on=self.engine_on,
+                starter_jerk_timer=self.starter_jerk_timer,
+                is_off_track=self.is_off_track,
+                forward=controls.get("forward") is True,
+                backward=controls.get("backward") is True,
+                left=controls.get("left") is True,
+                right=controls.get("right") is True,
+                handbrake=controls.get("handbrake") is True,
+                clutch=controls.get("clutch") is True,
+            ),
+            dt,
+        )
+        motion = motion_result.state
+        self.x, self.y = motion.x, motion.y
+        self.heading, self.speed = motion.heading, motion.speed
+        self.velocity_x, self.velocity_y = motion.velocity_x, motion.velocity_y
+        self.steer_angle, self.yaw_rate = motion.steer_angle, motion.yaw_rate
+        self.starter_jerk_timer = motion_result.starter_jerk_timer
+        from shared.track_constants import CAR_ROOT_GROUND_OFFSET, TRACK_SURFACE_Z
+        self.z = TRACK_SURFACE_Z + CAR_ROOT_GROUND_OFFSET
+        return self.snapshot()
+
+    def resolve_collision(self, other: "CarSimulator", radius: float = 2.4) -> bool:
+
+        dx, dy = other.x - self.x, other.y - self.y
+        distance = math.hypot(dx, dy)
+        if distance >= radius:
+            return False
+        if distance < 1e-6:
+            dx, dy, distance = 1.0, 0.0, 1.0
+        nx, ny = dx / distance, dy / distance
+        correction = (radius - distance) * 0.5
+        self.x -= nx * correction
+        self.y -= ny * correction
+        other.x += nx * correction
+        other.y += ny * correction
+
+        relative_normal_speed = (
+            (other.velocity_x - self.velocity_x) * nx
+            + (other.velocity_y - self.velocity_y) * ny
+        )
+        if relative_normal_speed < 0.0:
+            impulse = -0.65 * relative_normal_speed * 0.5
+            self.velocity_x -= impulse * nx
+            self.velocity_y -= impulse * ny
+            other.velocity_x += impulse * nx
+            other.velocity_y += impulse * ny
+        return True
+
+    def recover_to_checkpoint(self) -> dict[str, Any]:
+
+        self.x = self.checkpoint_x
+        self.y = self.checkpoint_y
+
+        self.z = CAR_SPAWN_Z
+        self.heading = self.checkpoint_heading
+        self.speed = self.velocity_x = self.velocity_y = 0.0
+        self.engine_on = False
+        self.starter_jerk_timer = 0.0
+        self.is_off_track = False
+        self.off_track_timer = 0.0
+        self.just_recovered = True
+        return self.snapshot()
+
+    def set_recovery_checkpoint(self, x: float, y: float, heading: float) -> None:
+
+        self.checkpoint_x = float(x)
+        self.checkpoint_y = float(y)
+        self.checkpoint_heading = float(heading)
+
+    def use_ability(self, ability: str) -> dict[str, Any] | None:
+
+        if self.ability_used_this_lap:
+            return None
+        if ability == "nitro":
+            if self.is_off_track or self.is_overheated:
+                return None
+            self.nitro_timer = 3.5
+            self.engine_on = True
+        elif ability == "coolant":
+            self.coolant_timer = 3.0
+            self.overheat_level = 0.0
+            self.is_overheated = False
+        elif ability == "pitstop":
+            self.x, self.y = self.checkpoint_x, self.checkpoint_y
+            self.heading = self.checkpoint_heading
+            self.speed = self.velocity_x = self.velocity_y = 0.0
+            self.is_off_track = False
+        elif ability == "oil":
+            radians = math.radians(self.heading)
+            self.ability_used_this_lap = True
+            return {"x": self.x + math.sin(radians) * 3.5,
+                    "y": self.y - math.cos(radians) * 3.5, "z": self.z}
+        else:
+            return None
+        self.ability_used_this_lap = True
+        return {"x": self.x, "y": self.y, "z": self.z}

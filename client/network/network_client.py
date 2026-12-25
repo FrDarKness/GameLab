@@ -14,16 +14,20 @@ logger = logging.getLogger(__name__)
 
 
 class NetworkClient:
+
+
     def __init__(
         self,
         uri: str,
         *,
         incoming_queue: Queue[dict[str, Any]] | None = None,
         outgoing_queue: Queue[dict[str, Any]] | None = None,
+        auth_token: str | None = None,
         open_timeout: float = 5.0,
         close_timeout: float = 2.0,
     ) -> None:
         self.uri = uri
+        self.auth_token = auth_token
         self.incoming_queue = incoming_queue or Queue()
         self.outgoing_queue = outgoing_queue or Queue()
         self.state = NetworkState()
@@ -38,6 +42,7 @@ class NetworkClient:
         self._async_stop: asyncio.Event | None = None
 
     def connect(self) -> bool:
+
         with self._lifecycle_lock:
             if self._thread is not None and self._thread.is_alive():
                 return False
@@ -53,6 +58,7 @@ class NetworkClient:
             return True
 
     def disconnect(self, timeout: float | None = 5.0) -> bool:
+
         with self._lifecycle_lock:
             thread = self._thread
             if thread is None or not thread.is_alive():
@@ -70,6 +76,7 @@ class NetworkClient:
         return not thread.is_alive()
 
     def send_message(self, message: dict[str, Any]) -> bool:
+
         if not isinstance(message, dict):
             raise TypeError("message must be a dictionary")
         json.dumps(message)
@@ -81,9 +88,11 @@ class NetworkClient:
         return True
 
     def get_message(self, timeout: float | None = None) -> dict[str, Any]:
+
         return self.incoming_queue.get(timeout=timeout)
 
     def drain_messages(self, max_messages: int | None = None) -> list[dict[str, Any]]:
+
         messages: list[dict[str, Any]] = []
         while max_messages is None or len(messages) < max_messages:
             try:
@@ -114,13 +123,15 @@ class NetworkClient:
         if self._stop_requested.is_set():
             self._async_stop.set()
             return
-        connect_task = asyncio.ensure_future(
-            websockets.connect(
-                self.uri,
-                open_timeout=self._open_timeout,
-                close_timeout=self._close_timeout,
-            )
-        )
+        connect_options: dict[str, Any] = {
+            "open_timeout": self._open_timeout,
+            "close_timeout": self._close_timeout,
+        }
+        if self.auth_token:
+            connect_options["additional_headers"] = {
+                "Authorization": f"Bearer {self.auth_token}"
+            }
+        connect_task = asyncio.ensure_future(websockets.connect(self.uri, **connect_options))
         stop_task = asyncio.create_task(self._async_stop.wait())
 
         done, _ = await asyncio.wait(
@@ -150,6 +161,7 @@ class NetworkClient:
             )
 
     async def _run_connection(self, websocket: Any) -> None:
+
         receiver_task = asyncio.create_task(self._receive_messages(websocket))
         sender_task = asyncio.create_task(self._send_messages(websocket))
         stop_task = asyncio.create_task(self._async_stop.wait())
@@ -174,6 +186,7 @@ class NetworkClient:
             self._message_handler.handle_raw_message(raw_message)
 
     async def _send_messages(self, websocket: Any) -> None:
+
         while not self._async_stop.is_set():
             try:
                 message = self.outgoing_queue.get_nowait()

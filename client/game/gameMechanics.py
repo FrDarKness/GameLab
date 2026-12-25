@@ -1,7 +1,19 @@
+
 import os
+
 import sys
+import math
+from pathlib import Path
+from panda3d.core import loadPrcFileData
+
+
+
+loadPrcFileData("GameLab", "coordinate-system z-up-right")
+
 from direct.showbase.ShowBase import ShowBase
 from direct.task.Task import Task
+from typing import Any
+from direct.gui import DirectGuiGlobals as DGG
 from panda3d.core import (
     CardMaker,
     WindowProperties,
@@ -19,28 +31,38 @@ from panda3d.core import (
     CollideMask,
     DirectionalLight,
     AmbientLight,
-    NodePath
+    NodePath,
+    TransparencyAttrib,
 )
-import simplepbr
-import math
 
 from .character import Character
 from .interface import Interface
 from .map import Map
 from .remote_car import RemoteCar
+from shared.track_constants import (
+    CAR_ROOT_GROUND_OFFSET,
+    CAR_SPAWN_HEADING,
+    CAR_SPAWN_X,
+    CAR_SPAWN_Y,
+    CAR_SPAWN_Z,
+    RACE_START_CENTER,
+    TRACK_CHECKPOINT_RADIUS,
+    TRACK_ROUTE_CHECKPOINTS,
+)
+
+OIL_PUDDLE_RADIUS = 3.5
 
 
 class GameMechanics(ShowBase):
+
     def __init__(self) -> None:
         super().__init__()
-        simplepbr.init()
+
+        self.setBackgroundColor(0.43, 0.70, 0.96, 1.0)
 
         props = WindowProperties()
         props.setForeground(True)
         self.win.requestProperties(props)
-        self._last_win_size = (0, 0)
-        self.accept("window-event", self._on_window_event)
-        self._on_window_event(self.win)
 
         self.input_diagnostics = os.getenv("GAMELAB_INPUT_DIAGNOSTICS") == "1"
         self._raw_button_throwers = []
@@ -55,6 +77,7 @@ class GameMechanics(ShowBase):
             raw_button_thrower.node().setButtonDownEvent("gamelab-raw-button-down")
             raw_button_thrower.node().setKeystrokeEvent("gamelab-raw-keystroke")
             self._raw_button_throwers.append(raw_button_thrower)
+            self.accept("gamelab-raw-button-down", self._on_panda_button_down)
 
             if self.input_diagnostics:
                 print(
@@ -86,11 +109,18 @@ class GameMechanics(ShowBase):
         self.clock = ClockObject.getGlobalClock()
 
         self.terrain = Map(self)
-        self.player = Character(self, Vec3(0, 0, 10))
+
+        self.player = Character(
+            self,
+            Vec3(CAR_SPAWN_X, CAR_SPAWN_Y, CAR_SPAWN_Z),
+            heading=CAR_SPAWN_HEADING,
+        )
         self.smooth_cam_heading = self.player.model.getH()
         self.gameplay_active = False
 
         self.camera_drift_offset = 0.0
+
+        self.oil_puddles: list[dict[str, Any]] = []
 
         self.render.setShaderAuto()
 
@@ -121,20 +151,49 @@ class GameMechanics(ShowBase):
         self.init_camera()
         self.init_input()
 
+
+        font_candidates = (
+            Path(r"C:\Windows\Fonts\arial.ttf"),
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+            Path("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"),
+            Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"),
+
+            Path("/usr/share/fonts/liberation/LiberationSans-Regular.ttf"),
+        )
+        font_path = next((path for path in font_candidates if path.is_file()), None)
+        if font_path is not None:
+            try:
+                cyrillic_font = self.loader.loadFont(
+                    Filename.from_os_specific(str(font_path)).getFullpath()
+                )
+                if cyrillic_font is not None:
+                    cyrillic_font.setPixelsPerUnit(60)
+                    DGG.setDefaultFont(cyrillic_font)
+            except OSError:
+                pass
+
         self.interface = Interface(self)
         self.score = 0
         self.lap_sector = 0
+        self._ability_lap = 0
+        self._ability_sector = 0
         self._was_on_finish = True
+
 
         cx = (self.interface._map_min_x + self.interface._map_max_x) * 0.5
         cy = (self.interface._map_min_y + self.interface._map_max_y) * 0.5
+        self._ability_sectors = [
+            (cx, self.interface._map_min_y + (self.interface._map_max_y - self.interface._map_min_y) * 0.2),
+            (self.interface._map_max_x - (self.interface._map_max_x - self.interface._map_min_x) * 0.2, cy),
+            (cx, self.interface._map_max_y - (self.interface._map_max_y - self.interface._map_min_y) * 0.2),
+        ]
         rx = (self.interface._map_max_x - self.interface._map_min_x) * 0.35
         ry = (self.interface._map_max_y - self.interface._map_min_y) * 0.35
 
         self.sector_points = [
-            (cx - rx, cy),  # Сектор 1
-            (cx, cy + ry),  # Сектор 2
-            (cx + rx, cy),  # Сектор 3
+            (cx - rx, cy),
+            (cx, cy + ry),
+            (cx + rx, cy),
         ]
         if cy < -10.0:
             self.sector_points[1] = (cx, cy - ry)
@@ -142,8 +201,19 @@ class GameMechanics(ShowBase):
         self._create_finish_line()
 
         self.remote_cars: dict[str, RemoteCar] = {}
+
+        self._singleplayer_last_position = Vec3(self.player.get_pos())
+        self._singleplayer_checkpoint_index = 0
+        self._singleplayer_lap_started = False
         self._state_send_elapsed = 0.0
         self._state_send_interval = 1.0 / 25.0
+        self._pending_starter_jerk = False
+        self._local_server_position: Vec3 | None = None
+        self._local_server_heading: float | None = None
+        self._off_track_candidate_time = 0.0
+        self._on_track_candidate_time = 0.0
+        self._off_track_notice_elapsed = 0.0
+        self._recovery_request_elapsed = 0.0
         self.render.hide()
 
         self.taskMgr.add(self.game_loop, "GameLoopTask")
@@ -151,7 +221,6 @@ class GameMechanics(ShowBase):
 
     def _on_window_event(self, window) -> None:
         super().windowEvent(window)
-
         if window is None or not window.hasSize():
             return
 
@@ -174,6 +243,36 @@ class GameMechanics(ShowBase):
 
         if hasattr(self, "interface") and self.interface is not None:
             self.interface.update_layout(aspect_ratio)
+
+    def reset_car_for_race(self, state: dict[str, Any] | None = None) -> None:
+
+        if state is None:
+            pos = Vec3(CAR_SPAWN_X, CAR_SPAWN_Y, CAR_SPAWN_Z)
+            heading = CAR_SPAWN_HEADING
+        else:
+            pos = Vec3(state["x"], state["y"], state["z"])
+            heading = float(state["heading"])
+        self.player.reset_for_race(pos, heading)
+        self._local_server_position = Vec3(pos) if state is not None else None
+        self._local_server_heading = heading if state is not None else None
+        self._off_track_candidate_time = 0.0
+        self._on_track_candidate_time = 0.0
+        self._off_track_notice_elapsed = 0.0
+        self._recovery_request_elapsed = 0.0
+        self._state_send_elapsed = 0.0
+        self._pending_starter_jerk = False
+        for control in ("forward", "backward", "left", "right", "handbrake", "clutch"):
+            self.key_map[control] = False
+        self._ability_lap = 0
+        self._ability_sector = 0
+        self._was_on_finish_line = True
+        self._singleplayer_last_position = Vec3(pos)
+        self._singleplayer_checkpoint_index = 0
+        self._singleplayer_lap_started = False
+        for puddle in self.oil_puddles:
+            puddle["node"].removeNode()
+        self.oil_puddles.clear()
+        self.interface.off_track_label.hide()
 
     def _on_panda_button_down(self, button: str) -> None:
         if self.input_diagnostics:
@@ -215,7 +314,8 @@ class GameMechanics(ShowBase):
         self._action_bindings = {
             "shift_up": (KeyboardButton.ascii_key("q"),),
             "shift_down": (KeyboardButton.ascii_key("e"),),
-            "toggle_engine": (KeyboardButton.ascii_key("l"),),
+            "toggle_engine": (KeyboardButton.ascii_key("f"),),
+            "use_ability": (KeyboardButton.ascii_key("r"),),
             "exit": (KeyboardButton.escape(),),
         }
         self._prev_actions = {name: False for name in self._action_bindings}
@@ -252,6 +352,8 @@ class GameMechanics(ShowBase):
                     self._on_shift_down_press()
                 elif action == "toggle_engine":
                     self.toggle_car_engine()
+                elif action == "use_ability":
+                    self._use_ability()
                 elif action == "exit":
                     sys.exit()
 
@@ -264,7 +366,9 @@ class GameMechanics(ShowBase):
                 props.setMouseMode(WindowProperties.M_confined)
             else:
                 props.setMouseMode(WindowProperties.M_relative)
-            self.player.camera_heading = self.player.model.getH()
+
+
+            self.player.camera_heading = 0.0
             self.player.camera_pitch = 15.0
         else:
             props.setCursorHidden(False)
@@ -274,7 +378,9 @@ class GameMechanics(ShowBase):
     def toggle_car_engine(self) -> None:
         if not self.gameplay_active:
             return
-        self.player.toggle_engine()
+        _, starter_jerk = self.player.toggle_engine()
+        if self.interface.room_ready and self.interface.race_started and starter_jerk:
+            self._pending_starter_jerk = True
         self.interface.update_engine(self.player.engine_on)
 
     def shift_gear_up(self) -> None:
@@ -295,6 +401,197 @@ class GameMechanics(ShowBase):
             return
         self.player.shift_down(self.key_map.get("clutch", False))
 
+    def _use_ability(self) -> None:
+        if not self.gameplay_active:
+            return
+        ability_id = self.interface.consume_equipped_ability()
+        if not ability_id:
+            return
+
+        if self.interface.room_ready and self.interface.race_started:
+
+            if self.interface.network is not None:
+                self.interface.network.send_message({
+                    "action": "USE_ABILITY",
+                    "ability": ability_id,
+                })
+            return
+
+        if ability_id == "nitro":
+            self.player.activate_nitro()
+        elif ability_id == "coolant":
+            self.player.activate_coolant()
+        elif ability_id == "pitstop":
+            self._respawn_at_checkpoint()
+        elif ability_id == "oil":
+            back_vec = self.render.getRelativeVector(self.player.model, Vec3(0, -3.5, 0))
+            puddle_pos = self.player.get_pos() + back_vec
+            self._spawn_oil_puddle(puddle_pos)
+
+    def _respawn_at_checkpoint(self) -> None:
+        self.player.model.setPos(self.player.last_checkpoint_pos)
+        self.player.model.setH(self.player.last_checkpoint_heading)
+        self.ground_collision()
+        self.player.speed = 0.0
+        self.player.velocity_vec = Vec3(0, 0, 0)
+
+        self._singleplayer_last_position = Vec3(self.player.get_pos())
+        self.player.off_track_timer = 0.0
+        self._off_track_notice_elapsed = 0.0
+        self.player.is_off_track = not self.interface.is_on_track(
+            self.player.get_pos().getX(),
+            self.player.get_pos().getY(),
+        )
+        self.interface.off_track_label.hide()
+
+    @staticmethod
+    def _segment_reaches_point(
+        previous: Vec3, current: Vec3, point_x: float, point_y: float, radius: float
+    ) -> bool:
+
+        dx = current.getX() - previous.getX()
+        dy = current.getY() - previous.getY()
+        length_sq = dx * dx + dy * dy
+        if length_sq <= 1e-9:
+            closest_x, closest_y = previous.getX(), previous.getY()
+        else:
+            t = ((point_x - previous.getX()) * dx + (point_y - previous.getY()) * dy) / length_sq
+            t = max(0.0, min(1.0, t))
+            closest_x = previous.getX() + dx * t
+            closest_y = previous.getY() + dy * t
+        return (closest_x - point_x) ** 2 + (closest_y - point_y) ** 2 <= radius * radius
+
+    @staticmethod
+    def _segment_crosses_start(previous: Vec3, current: Vec3) -> bool:
+
+        start_x, start_y = RACE_START_CENTER
+        previous_side = -(previous.getX() - start_x)
+        current_side = -(current.getX() - start_x)
+        if not (previous_side <= 0.0 < current_side):
+            return False
+        ratio = -previous_side / (current_side - previous_side)
+        crossing_y = previous.getY() + (current.getY() - previous.getY()) * ratio
+        return abs(crossing_y - start_y) <= 35.0
+
+    def _update_singleplayer_recovery_progress(self) -> None:
+
+        current = Vec3(self.player.get_pos())
+        previous = self._singleplayer_last_position
+        self._singleplayer_last_position = current
+        if self.interface.room_ready or self.interface.race_started or self.interface.race_over:
+            return
+        if self.player.is_off_track or self._off_track_candidate_time > 0.0:
+            return
+
+        if not self._singleplayer_lap_started:
+            if self._segment_crosses_start(previous, current):
+                self._singleplayer_lap_started = True
+                self._singleplayer_checkpoint_index = 0
+                self.player.last_checkpoint_pos = Vec3(
+                    RACE_START_CENTER[0], RACE_START_CENTER[1], CAR_SPAWN_Z
+                )
+                self.player.last_checkpoint_heading = self.player.model.getH()
+                next_name = TRACK_ROUTE_CHECKPOINTS[0][0] if TRACK_ROUTE_CHECKPOINTS else None
+                self.interface._reset_minimap_checkpoint_progress(next_name)
+            return
+
+        if self._singleplayer_checkpoint_index < len(TRACK_ROUTE_CHECKPOINTS):
+            name, checkpoint_x, checkpoint_y = TRACK_ROUTE_CHECKPOINTS[
+                self._singleplayer_checkpoint_index
+            ]
+            if self._segment_reaches_point(
+                previous, current, checkpoint_x, checkpoint_y, TRACK_CHECKPOINT_RADIUS
+            ):
+                self.player.last_checkpoint_pos = Vec3(
+                    checkpoint_x, checkpoint_y, CAR_SPAWN_Z
+                )
+                self.player.last_checkpoint_heading = self.player.model.getH()
+                self._singleplayer_checkpoint_index += 1
+                next_name = (
+                    TRACK_ROUTE_CHECKPOINTS[self._singleplayer_checkpoint_index][0]
+                    if self._singleplayer_checkpoint_index < len(TRACK_ROUTE_CHECKPOINTS)
+                    else "start"
+                )
+                self.interface.mark_minimap_checkpoint_passed(name, next_name)
+            return
+
+        if self._segment_crosses_start(previous, current):
+            self.player.last_checkpoint_pos = Vec3(
+                RACE_START_CENTER[0], RACE_START_CENTER[1], CAR_SPAWN_Z
+            )
+            self.player.last_checkpoint_heading = self.player.model.getH()
+            self._singleplayer_checkpoint_index = 0
+            next_name = TRACK_ROUTE_CHECKPOINTS[0][0] if TRACK_ROUTE_CHECKPOINTS else None
+            self.interface._reset_minimap_checkpoint_progress(next_name)
+
+    def _spawn_oil_puddle(self, pos: Vec3) -> None:
+
+        cm = CardMaker("oil_puddle")
+        cm.setFrame(
+            -OIL_PUDDLE_RADIUS,
+            OIL_PUDDLE_RADIUS,
+            -OIL_PUDDLE_RADIUS,
+            OIL_PUDDLE_RADIUS,
+        )
+        node = self.render.attachNewNode(cm.generate())
+        node.setPos(pos.getX(), pos.getY(), pos.getZ() + 0.06)
+        node.setP(-90)
+        node.setColor(0.06, 0.04, 0.09, 0.92)
+        node.setTransparency(TransparencyAttrib.MAlpha)
+        self.oil_puddles.append({"node": node, "pos": Vec3(pos), "ttl": 5.0})
+
+    def _update_abilities_and_hazards(self, dt: float) -> None:
+
+
+        off_track_notice = (
+            self.player.is_off_track or self._off_track_candidate_time >= 0.15
+        )
+        if off_track_notice:
+            self._off_track_notice_elapsed += dt
+            self.player.off_track_timer += dt
+            elapsed = max(self.player.off_track_timer, self._off_track_notice_elapsed)
+            rem = max(0.0, self.player.off_track_limit - elapsed)
+            self.interface.off_track_label["text"] = f"ВЫЛЕТ С ТРАССЫ! ВОЗВРАТ ЧЕРЕЗ {rem:.1f}с"
+            self.interface.off_track_label.show()
+            if elapsed >= self.player.off_track_limit:
+                if self.interface.room_ready:
+                    self._recovery_request_elapsed += dt
+                    if self._recovery_request_elapsed >= 0.5:
+                        if self.interface.request_car_recovery():
+                            self._recovery_request_elapsed = 0.0
+                else:
+                    self._respawn_at_checkpoint()
+        else:
+            self._off_track_notice_elapsed = 0.0
+            self._recovery_request_elapsed = 0.0
+            self.player.off_track_timer = 0.0
+            self.interface.off_track_label.hide()
+
+
+        p_pos = self.player.get_pos()
+        for puddle in list(self.oil_puddles):
+            puddle["ttl"] -= dt
+            if puddle["ttl"] <= 0.0:
+                puddle["node"].removeNode()
+                self.oil_puddles.remove(puddle)
+                continue
+            if math.hypot(
+                p_pos.getX() - puddle["pos"].getX(),
+                p_pos.getY() - puddle["pos"].getY(),
+            ) < OIL_PUDDLE_RADIUS:
+                self.player.trigger_oil_slip()
+
+
+        for rcar in self.remote_cars.values():
+            r_pos = rcar.node.getPos(self.render)
+            dx = p_pos.getX() - r_pos.getX()
+            dy = p_pos.getY() - r_pos.getY()
+            dist = math.hypot(dx, dy)
+            if 0.01 < dist < 3.4:
+                push_dir = Vec3(dx / dist, dy / dist, 0)
+                self.player.velocity_vec += push_dir * (42.0 * dt * 10.0)
+                self.player.model.setPos(self.player.get_pos() + push_dir * 0.35)
+
     def set_key(self, key: str, value: bool) -> None:
         self.key_map[key] = value
 
@@ -305,8 +602,9 @@ class GameMechanics(ShowBase):
             self.c_queue.sortEntries()
             entry = self.c_queue.getEntry(0)
             ground_z = entry.getSurfacePoint(self.render).getZ()
-            self.player.model.setZ(ground_z)
-
+            self.player.model.setZ(
+                ground_z + CAR_ROOT_GROUND_OFFSET
+            )
 
     def update_camera(self, dt: float) -> None:
         car_pos = self.player.get_pos()
@@ -349,7 +647,8 @@ class GameMechanics(ShowBase):
         finish_node.setPos(0.0, 0.0, finish_z)
 
         rows = 2
-        cols = 14
+
+        cols = 40
         cell_w = 1.1
         cell_l = 1.1
         cm = CardMaker("finish_cell")
@@ -366,25 +665,24 @@ class GameMechanics(ShowBase):
                 else:
                     cell.setColor(0.08, 0.08, 0.10, 1.0)
 
+    def _check_singleplayer_ability_lap(self, pos: Vec3) -> None:
+        if self.interface.room_ready or self.interface.race_started:
+            return
 
-    def _check_lap_progress(self, pos: Vec3) -> None:
         px, py = pos.getX(), pos.getY()
+        dist_from_start = math.hypot(px, py)
 
-        if self.lap_sector < 3:
-            target_x, target_y = self.sector_points[self.lap_sector]
-            sector_radius = max(55.0, (self.interface._map_max_x - self.interface._map_min_x) * 0.28)
-            if math.hypot(px - target_x, py - target_y) <= sector_radius:
-                self.lap_sector += 1
+        if dist_from_start > 60.0 and not self.player.is_off_track:
+            self._ability_sector = 1
 
-        on_finish = (abs(px) <= 4.0) and (abs(py) <= 10.0)
-        if on_finish and not self._was_on_finish:
-            moving_forward_direction = self.player.velocity_vec.getX() < -0.5
-            if self.lap_sector == 3 and moving_forward_direction:
-                self.score += 100
-                self.lap_sector = 0
-                self.interface.update_score(self.score)
+        on_finish = (abs(px) <= 14.0) and (abs(py) <= 18.0)
+        if on_finish and not getattr(self, "_was_on_finish_line", True):
+            if self._ability_sector == 1:
+                self._ability_lap += 1
+                self._ability_sector = 0
+                self.interface.offer_lap_abilities(self._ability_lap)
 
-        self._was_on_finish = on_finish
+        self._was_on_finish_line = on_finish
 
     def game_loop(self, task: Task) -> int:
         if not self.gameplay_active:
@@ -393,15 +691,39 @@ class GameMechanics(ShowBase):
         self._poll_input()
         dt = self.clock.getDt()
 
-        pos = self.player.get_pos()
-        self.player.is_off_track = not self.interface.is_on_track(pos.getX(), pos.getY())
-        self._check_lap_progress(pos)
+        self._smooth_local_server_pose(dt)
 
-        self.player.movement(self.key_map, dt)
+        pos = self.player.get_pos()
+        detected_off_track = not self.interface.is_on_track(pos.getX(), pos.getY())
+        if detected_off_track:
+            self._off_track_candidate_time += dt
+            self._on_track_candidate_time = 0.0
+            if self._off_track_candidate_time >= 0.15:
+                self.player.is_off_track = True
+        else:
+            self._on_track_candidate_time += dt
+            self._off_track_candidate_time = 0.0
+            if self._on_track_candidate_time >= 0.25:
+                self.player.is_off_track = False
+
+        if not self.interface.room_ready and not self.interface.race_over:
+            self.player.movement(self.key_map, dt)
+        elif self.interface.room_ready and self.interface.race_started and not self.interface.race_over:
+
+
+            self.player.update_multiplayer_audio(self.key_map, dt)
+        else:
+            self.player.stop_vehicle_audio()
         self.player.mouse_look(self.key_map, dt)
-        self.ground_collision()
+        if not self.interface.room_ready and not self.interface.race_over:
+
+
+            self.ground_collision()
         self.update_camera(dt)
         self._update_remote_cars(dt)
+        self._update_singleplayer_recovery_progress()
+        self._update_abilities_and_hazards(dt)
+        self._check_singleplayer_ability_lap(pos)
         self._send_local_car_state(dt)
 
         pos = self.player.get_pos()
@@ -446,6 +768,56 @@ class GameMechanics(ShowBase):
                 state = event.get("state")
                 if not isinstance(player_id, str) or not isinstance(state, dict):
                     continue
+                if player_id == self.interface.player_id:
+
+                    self._local_server_position = Vec3(
+                        state["x"], state["y"], state["z"]
+                    )
+                    self._local_server_heading = float(state["heading"])
+                    if state.get("recovered") is True:
+
+
+                        self.player.model.setPos(self._local_server_position)
+                        self.player.model.setH(self._local_server_heading)
+
+
+                        self.player.velocity_vec = Vec3(0, 0, 0)
+                        self.player.engine_on = False
+                        self.player.is_off_track = False
+                        self.player.off_track_timer = 0.0
+                        self._off_track_candidate_time = 0.0
+                        self._on_track_candidate_time = 0.0
+                        self._off_track_notice_elapsed = 0.0
+                        self._recovery_request_elapsed = 0.0
+                        self.interface.off_track_label.hide()
+                    self.player.speed = state["speed"]
+                    if isinstance(state.get("is_off_track"), bool):
+                        self.player.is_off_track = state["is_off_track"]
+                    if isinstance(state.get("off_track_timer"), (int, float)):
+                        self.player.off_track_timer = float(state["off_track_timer"])
+                    if isinstance(state.get("overheat_level"), (int, float)):
+                        self.player.overheat_level = float(state["overheat_level"])
+                    if isinstance(state.get("is_overheated"), bool):
+                        self.player.is_overheated = state["is_overheated"]
+
+
+                    if self.player.is_off_track or (
+                        self.player.is_overheated and self.player.overheat_level > 30.0
+                    ):
+                        self.player.engine_on = False
+                    if isinstance(state.get("nitro_timer"), (int, float)):
+                        self.player.nitro_timer = float(state["nitro_timer"])
+                    if "velocity_x" in state and "velocity_y" in state:
+                        self.player.velocity_vec = Vec3(
+                            state["velocity_x"], state["velocity_y"], 0
+                        )
+                    else:
+                        heading = math.radians(state["heading"])
+                        self.player.velocity_vec = Vec3(
+                            -math.sin(heading) * state["speed"],
+                            math.cos(heading) * state["speed"], 0,
+                        )
+                    continue
                 remote_car = self.remote_cars.get(player_id)
                 if remote_car is None:
                     try:
@@ -465,8 +837,20 @@ class GameMechanics(ShowBase):
         for remote_car in self.remote_cars.values():
             remote_car.update(dt)
 
+    def _smooth_local_server_pose(self, dt: float) -> None:
+
+        if self._local_server_position is None or self._local_server_heading is None:
+            return
+        alpha = 1.0 - math.exp(-18.0 * max(0.0, dt))
+        current = self.player.model.getPos(self.render)
+        target = self._local_server_position
+        self.player.model.setPos(self.render, current + (target - current) * alpha)
+        current_heading = self.player.model.getH(self.render)
+        delta = (self._local_server_heading - current_heading + 180.0) % 360.0 - 180.0
+        self.player.model.setH(self.render, current_heading + delta * alpha)
+
     def _send_local_car_state(self, dt: float) -> None:
-        if not self.interface.room_ready:
+        if not self.interface.room_ready or not self.interface.race_started:
             self._state_send_elapsed = 0.0
             return
 
@@ -475,14 +859,17 @@ class GameMechanics(ShowBase):
             return
         self._state_send_elapsed %= self._state_send_interval
 
-        position = self.player.model.getPos(self.render)
-        self.interface.send_car_state({
-            "x": float(position.getX()),
-            "y": float(position.getY()),
-            "z": float(position.getZ()),
-            "heading": float(self.player.model.getH(self.render)),
-            "speed": float(self.player.speed),
-        })
+        controls = {name: bool(self.key_map.get(name, False)) for name in (
+            "forward", "backward", "left", "right", "handbrake", "clutch"
+        )}
+        controls.update(
+            gear=self.player.gear,
+            engine_on=self.player.engine_on,
+            off_track=self.player.is_off_track,
+            starter_jerk=self._pending_starter_jerk,
+        )
+        if self.interface.send_car_controls(controls):
+            self._pending_starter_jerk = False
 
     def _remove_remote_car(self, player_id: str) -> None:
         remote_car = self.remote_cars.pop(player_id, None)

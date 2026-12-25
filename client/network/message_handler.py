@@ -8,10 +8,12 @@ logger = logging.getLogger(__name__)
 
 class MessageHandler:
 
+
     def __init__(self, incoming_queue: Queue[dict[str, Any]]) -> None:
         self._incoming_queue = incoming_queue
 
     def handle_raw_message(self, raw_message: str | bytes) -> bool:
+
         try:
             if isinstance(raw_message, bytes):
                 raw_message = raw_message.decode("utf-8")
@@ -31,4 +33,5 @@ class MessageHandler:
         return True
 
     def publish_event(self, event_type: str, **payload: Any) -> None:
+
         self._incoming_queue.put({"type": event_type, **payload})

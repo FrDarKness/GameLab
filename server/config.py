@@ -3,6 +3,7 @@ import os
 
 
 def _read_bool(name: str, default: bool = False) -> bool:
+
     value = os.getenv(name)
     if value is None:
         return default
@@ -11,9 +12,15 @@ def _read_bool(name: str, default: bool = False) -> bool:
 
 @dataclass(frozen=True)
 class Settings:
+
+
     host: str = os.getenv("SERVER_HOST", "127.0.0.1")
     port: int = int(os.getenv("SERVER_PORT", "8000"))
     reload: bool = _read_bool("SERVER_RELOAD")
+
+    database_url: str | None = os.getenv("DATABASE_URL")
+    jwt_secret_key: str = os.getenv("JWT_SECRET_KEY", "")
+    jwt_expiration_minutes: int = int(os.getenv("JWT_EXPIRATION_MINUTES", "60"))
 
 
 settings = Settings()

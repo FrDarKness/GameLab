@@ -1,4 +1,6 @@
+from pathlib import Path
 import math
+import sys
 from typing import Any
 
 from panda3d.core import NodePath, Vec3
@@ -6,12 +8,13 @@ from panda3d.core import NodePath, Vec3
 
 class RemoteCar:
 
+
     def __init__(self, game: Any, player_id: str, *, smoothing_rate: float = 10.0) -> None:
         self.game = game
         self.player_id = player_id
         self.smoothing_rate = smoothing_rate
         self.speed = 0.0
-        self._target_position = Vec3(0, 0, 10)
+        self._target_position = Vec3(0, 0, 20)
         self._target_heading = 0.0
         self._target_speed = 0.0
 
@@ -29,11 +32,13 @@ class RemoteCar:
     def set_target_state(
         self, x: float, y: float, z: float, heading: float, speed: float
     ) -> None:
+
         self._target_position = Vec3(x, y, z)
         self._target_heading = heading
         self._target_speed = speed
 
     def update(self, dt: float) -> None:
+
         if dt <= 0:
             return
 
@@ -50,5 +55,6 @@ class RemoteCar:
         self.speed += (self._target_speed - self.speed) * alpha
 
     def destroy(self) -> None:
+
         if not self.node.isEmpty():
             self.node.removeNode()
