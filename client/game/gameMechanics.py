@@ -45,7 +45,9 @@ from shared.track_constants import (
     CAR_SPAWN_X,
     CAR_SPAWN_Y,
     CAR_SPAWN_Z,
-    TRACK_RECOVERY_POINTS,
+    RACE_START_CENTER,
+    TRACK_CHECKPOINT_RADIUS,
+    TRACK_ROUTE_CHECKPOINTS,
 )
 
 
@@ -195,6 +197,10 @@ class GameMechanics(ShowBase):
         self._create_finish_line()
 
         self.remote_cars: dict[str, RemoteCar] = {}
+        # Solo recovery progress follows the same ordered road points as online races.
+        self._singleplayer_last_position = Vec3(self.player.get_pos())
+        self._singleplayer_checkpoint_index = 0
+        self._singleplayer_lap_started = False
         self._state_send_elapsed = 0.0
         self._state_send_interval = 1.0 / 25.0
         self._pending_starter_jerk = False
@@ -256,6 +262,9 @@ class GameMechanics(ShowBase):
         self._ability_lap = 0
         self._ability_sector = 0
         self._was_on_finish_line = True
+        self._singleplayer_last_position = Vec3(pos)
+        self._singleplayer_checkpoint_index = 0
+        self._singleplayer_lap_started = False
         for puddle in self.oil_puddles:
             puddle["node"].removeNode()
         self.oil_puddles.clear()
@@ -425,6 +434,8 @@ class GameMechanics(ShowBase):
         self.ground_collision()
         self.player.speed = 0.0
         self.player.velocity_vec = Vec3(0, 0, 0)
+        # A local recovery jump must not be interpreted as driving through a gate.
+        self._singleplayer_last_position = Vec3(self.player.get_pos())
         self.player.off_track_timer = 0.0
         self._off_track_notice_elapsed = 0.0
         self.player.is_off_track = not self.interface.is_on_track(
@@ -432,6 +443,86 @@ class GameMechanics(ShowBase):
             self.player.get_pos().getY(),
         )
         self.interface.off_track_label.hide()
+
+    @staticmethod
+    def _segment_reaches_point(
+        previous: Vec3, current: Vec3, point_x: float, point_y: float, radius: float
+    ) -> bool:
+        """Detect a fast local car crossing a checkpoint's circular road zone."""
+        dx = current.getX() - previous.getX()
+        dy = current.getY() - previous.getY()
+        length_sq = dx * dx + dy * dy
+        if length_sq <= 1e-9:
+            closest_x, closest_y = previous.getX(), previous.getY()
+        else:
+            t = ((point_x - previous.getX()) * dx + (point_y - previous.getY()) * dy) / length_sq
+            t = max(0.0, min(1.0, t))
+            closest_x = previous.getX() + dx * t
+            closest_y = previous.getY() + dy * t
+        return (closest_x - point_x) ** 2 + (closest_y - point_y) ** 2 <= radius * radius
+
+    @staticmethod
+    def _segment_crosses_start(previous: Vec3, current: Vec3) -> bool:
+        """Use the server's one-way start crossing to arm or reset solo recovery progress."""
+        start_x, start_y = RACE_START_CENTER
+        previous_side = -(previous.getX() - start_x)
+        current_side = -(current.getX() - start_x)
+        if not (previous_side <= 0.0 < current_side):
+            return False
+        ratio = -previous_side / (current_side - previous_side)
+        crossing_y = previous.getY() + (current.getY() - previous.getY()) * ratio
+        return abs(crossing_y - start_y) <= 35.0
+
+    def _update_singleplayer_recovery_progress(self) -> None:
+        """Save the most recently passed solo checkpoint, never the nearest future one."""
+        current = Vec3(self.player.get_pos())
+        previous = self._singleplayer_last_position
+        self._singleplayer_last_position = current
+        if self.interface.room_ready or self.interface.race_started or self.interface.race_over:
+            return
+        if self.player.is_off_track or self._off_track_candidate_time > 0.0 or self.player.is_airborne:
+            return
+
+        if not self._singleplayer_lap_started:
+            if self._segment_crosses_start(previous, current):
+                self._singleplayer_lap_started = True
+                self._singleplayer_checkpoint_index = 0
+                self.player.last_checkpoint_pos = Vec3(
+                    RACE_START_CENTER[0], RACE_START_CENTER[1], CAR_SPAWN_Z
+                )
+                self.player.last_checkpoint_heading = self.player.model.getH()
+                next_name = TRACK_ROUTE_CHECKPOINTS[0][0] if TRACK_ROUTE_CHECKPOINTS else None
+                self.interface._reset_minimap_checkpoint_progress(next_name)
+            return
+
+        if self._singleplayer_checkpoint_index < len(TRACK_ROUTE_CHECKPOINTS):
+            name, checkpoint_x, checkpoint_y = TRACK_ROUTE_CHECKPOINTS[
+                self._singleplayer_checkpoint_index
+            ]
+            if self._segment_reaches_point(
+                previous, current, checkpoint_x, checkpoint_y, TRACK_CHECKPOINT_RADIUS
+            ):
+                self.player.last_checkpoint_pos = Vec3(
+                    checkpoint_x, checkpoint_y, CAR_SPAWN_Z
+                )
+                self.player.last_checkpoint_heading = self.player.model.getH()
+                self._singleplayer_checkpoint_index += 1
+                next_name = (
+                    TRACK_ROUTE_CHECKPOINTS[self._singleplayer_checkpoint_index][0]
+                    if self._singleplayer_checkpoint_index < len(TRACK_ROUTE_CHECKPOINTS)
+                    else "start"
+                )
+                self.interface.mark_minimap_checkpoint_passed(name, next_name)
+            return
+
+        if self._segment_crosses_start(previous, current):
+            self.player.last_checkpoint_pos = Vec3(
+                RACE_START_CENTER[0], RACE_START_CENTER[1], CAR_SPAWN_Z
+            )
+            self.player.last_checkpoint_heading = self.player.model.getH()
+            self._singleplayer_checkpoint_index = 0
+            next_name = TRACK_ROUTE_CHECKPOINTS[0][0] if TRACK_ROUTE_CHECKPOINTS else None
+            self.interface._reset_minimap_checkpoint_progress(next_name)
 
     def _spawn_oil_puddle(self, pos: Vec3) -> None:
         cm = CardMaker("oil_puddle")
@@ -444,21 +535,6 @@ class GameMechanics(ShowBase):
         self.oil_puddles.append({"node": node, "pos": Vec3(pos), "ttl": 5.0})
 
     def _update_abilities_and_hazards(self, dt: float) -> None:
-        if (
-            not self.player.is_off_track
-            and self._off_track_candidate_time == 0.0
-            and not self.player.is_airborne
-        ):
-            pos = self.player.get_pos()
-            checkpoint_x, checkpoint_y, checkpoint_heading = min(
-                TRACK_RECOVERY_POINTS,
-                key=lambda point: (pos.getX() - point[0]) ** 2 + (pos.getY() - point[1]) ** 2,
-            )
-            self.player.last_checkpoint_pos = Vec3(
-                checkpoint_x, checkpoint_y, CAR_SPAWN_Z
-            )
-            self.player.last_checkpoint_heading = checkpoint_heading
-
         # A server snapshot can briefly clear the flag while local track detection
         # is still confirming the exit. Keep the warning driven by either source.
         off_track_notice = (
@@ -631,6 +707,7 @@ class GameMechanics(ShowBase):
             self.ground_collision()
         self.update_camera(dt)
         self._update_remote_cars(dt)
+        self._update_singleplayer_recovery_progress()
         self._update_abilities_and_hazards(dt)
         self._check_singleplayer_ability_lap(pos)
         self._send_local_car_state(dt)

@@ -279,14 +279,40 @@ async def _receive_room_messages(
                     player_id, room.cars[player_id].x, room.cars[player_id].y
                 )
                 race_event = None
+            elif room.cars[player_id].is_off_track:
+                # Ignore checkpoint sweeps made while the car is reported off-road.
+                # Rebasing each tick prevents the return to asphalt counting the
+                # entire off-road movement as one giant gate crossing.
+                room.race_session.rebase_position_after_teleport(
+                    player_id, room.cars[player_id].x, room.cars[player_id].y
+                )
+                race_event = None
             else:
                 race_event = room.race_session.update_position(
                     player_id, room.cars[player_id].x, room.cars[player_id].y
                 )
             if race_event is not None:
                 event_type = race_event.pop("type")
+                car = room.cars[player_id]
+                if event_type == "CHECKPOINT":
+                    passed_name = race_event.get("checkpoint")
+                    passed_gate = next(
+                        (gate for gate in room.race_session.checkpoint_gates
+                         if gate.name == passed_name),
+                        None,
+                    )
+                    if passed_gate is not None:
+                        # Recovery follows the last gate the server actually counted.
+                        car.set_recovery_checkpoint(
+                            passed_gate.x, passed_gate.y, car.heading
+                        )
+                elif event_type in {"LAP_STARTED", "LAP_COMPLETED"}:
+                    start_gate = room.race_session.start_gate
+                    car.set_recovery_checkpoint(
+                        start_gate.x, start_gate.y, car.heading
+                    )
                 if event_type == "LAP_COMPLETED":
-                    room.cars[player_id].ability_used_this_lap = False
+                    car.ability_used_this_lap = False
                 if event_type == "RACE_FINISHED":
                     room.state = RoomState.FINISHED
                     if race_event.get("reason") == "completed":

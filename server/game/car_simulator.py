@@ -13,7 +13,7 @@ from shared.track_constants import (
     ENGINE_HEAT_BASE_RATE,
     ENGINE_HEAT_SPEED_RATE,
     ENGINE_NITRO_HEAT_RATE,
-    TRACK_RECOVERY_POINTS,
+    OFF_TRACK_FRICTION,
 )
 
 
@@ -87,14 +87,6 @@ class CarSimulator:
             self.starter_jerk_timer = 0.0
         else:
             self.engine_on = controls.get("engine_on", self.engine_on) is True
-            # Select one of the shared center-of-road pads while still on asphalt.
-            recovery_x, recovery_y, recovery_heading = min(
-                TRACK_RECOVERY_POINTS,
-                key=lambda point: (self.x - point[0]) ** 2 + (self.y - point[1]) ** 2,
-            )
-            self.checkpoint_x = recovery_x
-            self.checkpoint_y = recovery_y
-            self.checkpoint_heading = recovery_heading
         if self.is_off_track:
             self.off_track_timer += dt
             # Cut the engine once on the transition, then let the driver restart.
@@ -159,7 +151,12 @@ class CarSimulator:
         elif backward:
             self.speed = max(0.0, self.speed - 6.5 * dt) if self.speed > 0 else min(0.0, self.speed + 6.5 * dt)
         elif self.starter_jerk_timer <= 0:
-            self.speed = max(0.0, self.speed - 6.0 * dt) if self.speed > 0 else min(0.0, self.speed + 6.0 * dt)
+            friction = OFF_TRACK_FRICTION if self.is_off_track else 6.0
+            self.speed = (
+                max(0.0, self.speed - friction * dt)
+                if self.speed > 0
+                else min(0.0, self.speed + friction * dt)
+            )
 
         if abs(self.speed) > 0.2:
             turn = 60.0 * min(1.0, abs(self.speed) / 12.0) * (-1 if self.speed < 0 else 1)
@@ -226,6 +223,12 @@ class CarSimulator:
         self.off_track_timer = 0.0
         self.just_recovered = True
         return self.snapshot()
+
+    def set_recovery_checkpoint(self, x: float, y: float, heading: float) -> None:
+        """Remember the last server-confirmed race checkpoint for off-track recovery."""
+        self.checkpoint_x = float(x)
+        self.checkpoint_y = float(y)
+        self.checkpoint_heading = float(heading)
 
     def use_ability(self, ability: str) -> dict[str, Any] | None:
         """Apply one validated ability to authoritative car state."""

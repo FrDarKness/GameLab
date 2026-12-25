@@ -17,27 +17,20 @@ CAR_SPAWN_Z = TRACK_SURFACE_Z + CAR_ROOT_GROUND_OFFSET
 # These same named centers drive server lap progress and the client minimap.
 RACE_START_CENTER = (0.0, 0.0)
 # These centers were sampled from the actual Map.glb road mesh in Panda world XY.
-# Keep the order as the car follows the lap from the start: northwest bend,
-# lower return straight, then upper return straight.
+# Keep the order as the car follows the lap from the start through the bends
+# and lower-left section before returning along the long diagonal.
 TRACK_ROUTE_CHECKPOINTS: tuple[tuple[str, float, float], ...] = (
     ("northwest_bend", -1092.5, -500.0),
+    ("upper_hairpin", -900.0, -793.0),
+    ("southwest_lower_turn", -1365.0, -3602.0),
     ("lower_diagonal", -662.5, -3000.0),
     ("upper_diagonal", 342.5, -1000.0),
 )
-# The sampled road is about 35–45 world units wide here; 60 leaves room for
-# the car width and small driving drift while keeping the route zones distinct.
+# 60 world units covers the road width at these centers and tolerates small drift.
 TRACK_CHECKPOINT_RADIUS = 60.0
 
-# Recovery uses the start straight and the same three verified road centers as
-# lap progress. This prevents a recovery teleport from landing inside the field.
-TRACK_RECOVERY_POINTS: tuple[tuple[float, float, float], ...] = (
-    (0.0, 0.0, 90.0),
-    (-200.0, 0.0, 90.0),
-    (-400.0, 0.0, 90.0),
-    (TRACK_ROUTE_CHECKPOINTS[0][1], TRACK_ROUTE_CHECKPOINTS[0][2], 160.0),
-    (TRACK_ROUTE_CHECKPOINTS[1][1], TRACK_ROUTE_CHECKPOINTS[1][2], 333.4),
-    (TRACK_ROUTE_CHECKPOINTS[2][1], TRACK_ROUTE_CHECKPOINTS[2][2], 333.4),
-)
+# The server and local car use the same stronger coasting drag after leaving asphalt.
+OFF_TRACK_FRICTION = 26.0
 
 # Shared thermal tuning keeps the local and authoritative car simulations aligned.
 ENGINE_HEAT_BASE_RATE = 0.20

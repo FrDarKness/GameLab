@@ -7,6 +7,7 @@ from shared.track_constants import (
     ENGINE_HEAT_BASE_RATE,
     ENGINE_HEAT_SPEED_RATE,
     ENGINE_NITRO_HEAT_RATE,
+    OFF_TRACK_FRICTION,
 )
 
 
@@ -35,7 +36,7 @@ class Character:
         self.visual_pitch = 0.0
 
         self.is_off_track = False
-        self.off_track_friction = 26.0
+        self.off_track_friction = OFF_TRACK_FRICTION
 
         self.mouse_sensitivity = 40.0
         self.camera_pitch = 15.0

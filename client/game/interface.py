@@ -205,8 +205,8 @@ class Interface:
             text="READY",
             text_fg=(0.5, 1.0, 0.65, 1),
             text_scale=0.045,
-            frameColor=(0.025, 0.045, 0.075, 0.85),
-            pos=(-0.92, 0, 0.9),
+            frameColor=(0.28, 0.30, 0.33, 0.92),
+            pos=(-0.92, 0, 0.78),
         )
         self.race_leave_button = DirectButton(
             parent=game.aspect2d,
@@ -262,7 +262,9 @@ class Interface:
             pos=(0, 0, -0.19),
         )
         self.race_result_frame.hide()
-        self.musicPlayer = MusicPlayer(game)
+        # Use the same attribute name throughout the UI lifecycle so layout and
+        # playback updates target this player instance.
+        self.music_player = MusicPlayer(game)
         self.race_status.hide()
         self.race_leave_button.hide()
         self.race_ready_button.hide()
@@ -278,9 +280,9 @@ class Interface:
             text=f"LAPS: 0/{TOTAL_RACE_LAPS}",
             text_fg=(1.0, 0.88, 0.25, 1.0),
             text_scale=0.052,
-            frameColor=(0.025, 0.045, 0.075, 0.85),
+            frameColor=(0.28, 0.30, 0.33, 0.92),
             frameSize=(-0.26, 0.26, -0.025, 0.045),
-            pos=(-0.98, 0, 0.80),
+            pos=(-0.98, 0, 0.84),
         )
         self.score_label.hide()
         self._build_leaderboard()
@@ -298,21 +300,23 @@ class Interface:
         edge_x = max(1.0, aspect_ratio)
 
         if hasattr(self, "music_player"):
-            self.musicPlayer.set_pos(-edge_x + 0.37, 0.90)
+            # Keep the music controls centered above the race HUD.
+            self.music_player.set_pos(0.0, 0.91)
 
         if hasattr(self, "dashboard_root"):
             self.dashboard_root.setPos(edge_x - 0.41, 0, -0.66)
         if hasattr(self, "leaderboard_panel"):
-            self.leaderboard_panel.setPos(edge_x - 0.47, 0, 0.79)
+            # Leave a clear strip under the top-right room-exit button.
+            self.leaderboard_panel.setPos(edge_x - 0.47, 0, 0.60)
 
         if hasattr(self, "minimap_root"):
             self.minimap_root.setPos(-edge_x + 0.35, 0, -0.66)
 
         if hasattr(self, "score_label"):
-            self.score_label.setPos(-edge_x + 0.35, 0, 0.72)
+            self.score_label.setPos(-edge_x + 0.35, 0, 0.84)
 
         if hasattr(self, "race_status"):
-            self.race_status.setPos(-edge_x + 0.41, 0, 0.62)
+            self.race_status.setPos(-edge_x + 0.41, 0, 0.76)
 
         if hasattr(self, "race_leave_button"):
             self.race_leave_button.setPos(edge_x - 0.51, 0, 0.90)
@@ -833,6 +837,14 @@ class Interface:
             next_checkpoint = self._checkpoint_order[0] if self._checkpoint_order else None
         self._set_minimap_next_checkpoint(next_checkpoint)
 
+    def mark_minimap_checkpoint_passed(
+        self, checkpoint_name: str, next_checkpoint: Any
+    ) -> None:
+        """Show a passed point on the minimap without adding a separate text label."""
+        if checkpoint_name in self._minimap_checkpoint_markers:
+            self._completed_minimap_checkpoints.add(checkpoint_name)
+        self._set_minimap_next_checkpoint(next_checkpoint)
+
     def update_minimap(
             self,
             player_x: float,
@@ -887,7 +899,7 @@ class Interface:
             parent=self.game.aspect2d,
             frameColor=(0.025, 0.045, 0.075, 0.88),
             frameSize=(-0.44, 0.44, -0.16, 0.16),
-            pos=(0, 0, 0.79),
+            pos=(0, 0, 0.60),
         )
         DirectLabel(
             parent=self.leaderboard_panel,
@@ -1353,6 +1365,7 @@ class Interface:
         self.game._ability_lap = 0
         self.game._ability_sector = 0
         self.game._was_on_finish_line = True
+        self._reset_minimap_checkpoint_progress()
         self.offer_lap_abilities(0)
         if hasattr(self, "music_player"):
             self.music_player.shuffle_and_start()
@@ -1768,14 +1781,18 @@ class Interface:
                     if event_type == "CHECKPOINT":
                         checkpoint_name = message.get("checkpoint")
                         if isinstance(checkpoint_name, str):
-                            self._completed_minimap_checkpoints.add(checkpoint_name)
-                        self._set_minimap_next_checkpoint(message.get("next_checkpoint"))
-                        self.race_status["text"] = f"{message.get('checkpoint')}  |  LAP {lap}/{TOTAL_RACE_LAPS}"
+                            self.mark_minimap_checkpoint_passed(
+                                checkpoint_name, message.get("next_checkpoint")
+                            )
+                        else:
+                            self._set_minimap_next_checkpoint(message.get("next_checkpoint"))
+                        # The minimap circles show checkpoint progress; avoid a duplicate text label.
+                        self.race_status["text"] = f"LAP {lap}/{TOTAL_RACE_LAPS}"
                     else:
                         self._reset_minimap_checkpoint_progress(message.get("next_checkpoint"))
                         if event_type == "LAP_COMPLETED":
                             self.update_score(lap)
-                        self.race_status["text"] = f"LAP {lap}/{TOTAL_RACE_LAPS}  |  {message.get('next_checkpoint', '')}"
+                        self.race_status["text"] = f"LAP {lap}/{TOTAL_RACE_LAPS}"
             elif event_type == "ABILITY_USED":
                 ability = message.get("ability")
                 player_id = message.get("player_id")

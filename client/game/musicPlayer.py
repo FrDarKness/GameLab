@@ -59,7 +59,7 @@ class MusicPlayer:
             parent=game.aspect2d,
             frameColor=self.BG_COLOR,
             frameSize=self.COLLAPSED_FRAME,
-            pos=(-0.95, 0, 0.88),
+            pos=(0.0, 0, 0.91),
         )
 
         self.time_label = DirectLabel(
