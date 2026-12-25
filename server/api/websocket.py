@@ -22,7 +22,7 @@ room_manager = RoomManager()
 
 
 async def _send(websocket: WebSocket, message: dict[str, Any]) -> bool:
-    """Send one event and report a closed peer without aborting broadcasts."""
+
     try:
         await websocket.send_json(message)
         return True
@@ -34,7 +34,7 @@ async def _send(websocket: WebSocket, message: dict[str, Any]) -> bool:
 async def _broadcast(
     recipients: list[tuple[str, WebSocket]], message: dict[str, Any]
 ) -> None:
-    """Send the same room event concurrently so one slow player cannot delay others."""
+
     await asyncio.gather(*(_send(websocket, message) for _, websocket in recipients))
 
 
@@ -43,8 +43,8 @@ async def _send_error(websocket: WebSocket, code: str, detail: str) -> None:
 
 
 async def _run_race_countdown(room_id: str, room: Room) -> None:
-    """Run the shared server countdown, cancelling implicitly if the room changes."""
-    # The countdown clock belongs to the server and stops if either player leaves.
+
+
     for seconds in (2, 1):
         await asyncio.sleep(1.0)
         current = await room_manager.get_room(room_id)
@@ -68,8 +68,8 @@ async def _run_race_countdown(room_id: str, room: Room) -> None:
 
 
 def _validated_controls(raw_controls: Any) -> dict[str, Any] | None:
-    """Allow only bounded control fields; client coordinates never enter simulation."""
-    # Ignore client coordinates entirely; only bounded control flags reach simulation.
+
+
     fields = ("forward", "backward", "left", "right", "handbrake", "clutch", "engine_on", "starter_jerk", "off_track")
     if not isinstance(raw_controls, dict) or any(
         field in raw_controls and not isinstance(raw_controls[field], bool) for field in fields
@@ -83,8 +83,8 @@ def _validated_controls(raw_controls: Any) -> dict[str, Any] | None:
 
 @router.websocket("/ws/rooms")
 async def room_websocket(websocket: WebSocket) -> None:
-    """Authenticate a socket, join one room, relay events, and clean up on exit."""
-    # Authenticate the handshake before accepting any room command or client ID.
+
+
     authorization = websocket.headers.get("authorization", "")
     scheme, separator, token = authorization.partition(" ")
     if not separator or scheme.lower() != "bearer":
@@ -173,8 +173,8 @@ async def room_websocket(websocket: WebSocket) -> None:
                 "profile": joining_profile,
                 "state": RoomState.READY.value,
             })
-            # Send both spawn poses immediately so neither car starts at the
-            # remote model's placeholder position while waiting for race input.
+
+
             for room_player_id, car in room.cars.items():
                 await _broadcast(recipients, {
                     "type": "CAR_STATE",
@@ -203,8 +203,8 @@ async def room_websocket(websocket: WebSocket) -> None:
                 result = room.race_session.result
                 if result and result.get("reason") == "opponent_disconnected":
                     room.state = RoomState.FINISHED
-                    # Preserve the survivor's public name for the result panel after
-                    # Room.remove_player has removed the disconnected player's account.
+
+
                     result["players"] = [
                         {
                             "player_id": room_player_id,
@@ -231,7 +231,7 @@ async def room_websocket(websocket: WebSocket) -> None:
 async def _receive_room_messages(
     websocket: WebSocket, room_id: str, player_id: str
 ) -> None:
-    """Validate player actions and update authoritative room/race state."""
+
     while True:
         try:
             message = await websocket.receive_json()
@@ -266,7 +266,7 @@ async def _receive_room_messages(
             for other_id, other_car in room.cars.items():
                 if other_id != player_id and car.resolve_collision(other_car):
                     collision_ids.append(other_id)
-            # A collision changes both authoritative poses, so relay both together.
+
             for changed_id in collision_ids:
                 await _broadcast(list(room.players.items()), {
                     "type": "CAR_STATE",
@@ -274,15 +274,15 @@ async def _receive_room_messages(
                     "state": room.cars[changed_id].snapshot(),
                 })
             if state.get("recovered") is True:
-                # Recovery teleports must not sweep across and count race gates.
+
                 room.race_session.rebase_position_after_teleport(
                     player_id, room.cars[player_id].x, room.cars[player_id].y
                 )
                 race_event = None
             elif room.cars[player_id].is_off_track:
-                # Ignore checkpoint sweeps made while the car is reported off-road.
-                # Rebasing each tick prevents the return to asphalt counting the
-                # entire off-road movement as one giant gate crossing.
+
+
+
                 room.race_session.rebase_position_after_teleport(
                     player_id, room.cars[player_id].x, room.cars[player_id].y
                 )
@@ -302,7 +302,7 @@ async def _receive_room_messages(
                         None,
                     )
                     if passed_gate is not None:
-                        # Recovery follows the last gate the server actually counted.
+
                         car.set_recovery_checkpoint(
                             passed_gate.x, passed_gate.y, car.heading
                         )
@@ -329,7 +329,7 @@ async def _receive_room_messages(
                             logger.exception("Could not persist completed race %s", race_event.get("match_id"))
                             saved = False
                         race_event["result_saved"] = saved
-                    # Send winner display names for normal finishes and disconnect wins.
+
                     race_event["players"] = [
                         {
                             "player_id": room_player_id,
@@ -345,12 +345,12 @@ async def _receive_room_messages(
             if room is None or room.state is not RoomState.RACING:
                 continue
             car = room.cars.get(player_id)
-            # A recovery request is accepted only after the server has observed an
-            # off-track control state; clients cannot use it as a free teleport.
+
+
             if car is None or not car.is_off_track:
                 continue
             recovered_state = car.recover_to_checkpoint()
-            # Keep the next race sweep anchored at the recovered location.
+
             room.race_session.rebase_position_after_teleport(
                 player_id, car.x, car.y
             )

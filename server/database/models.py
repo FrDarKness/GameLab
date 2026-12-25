@@ -1,4 +1,4 @@
-"""SQLAlchemy models for accounts and completed race results."""
+
 
 from __future__ import annotations
 
@@ -9,13 +9,13 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 class Base(DeclarativeBase):
-    """Declarative metadata shared by account and match tables."""
+
 
     pass
 
 
 class UserAccount(Base):
-    """Account identity and password hash; plaintext credentials are never stored."""
+
 
     __tablename__ = "users"
 
@@ -35,7 +35,7 @@ class UserAccount(Base):
 
 
 class MatchResult(Base):
-    """Completed two-player result with database constraints on participants and winner."""
+
 
     __tablename__ = "matches"
     __table_args__ = (

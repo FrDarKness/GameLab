@@ -1,4 +1,4 @@
-"""Server-owned checkpoint gates aligned to the colleague's imported track."""
+
 
 from dataclasses import dataclass
 from shared.track_constants import (
@@ -10,7 +10,7 @@ from shared.track_constants import (
 
 @dataclass(frozen=True)
 class CheckpointGate:
-    """A named track marker with a center and server-side detection radius."""
+
 
     name: str
     x: float
@@ -20,8 +20,8 @@ class CheckpointGate:
     half_width: float
 
 
-# Intermediate centers come from the transformed road mesh; the radius covers
-# the whole sampled road width without making adjacent route sections overlap.
+
+
 START_GATE = CheckpointGate("start", *RACE_START_CENTER, -1.0, 0.0, 35.0)
 TRACK_CHECKPOINTS = tuple(
     CheckpointGate(name, x, y, 0.0, 0.0, TRACK_CHECKPOINT_RADIUS)

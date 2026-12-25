@@ -252,7 +252,7 @@ class CarSimulatorTest(unittest.TestCase):
 class RaceSessionTest(unittest.TestCase):
     @staticmethod
     def _new_race() -> RaceSession:
-        # A compact clockwise test circuit with explicit server-side gates.
+
         gates = (
             CheckpointGate("north", 0, 10, 0, 1, 5),
             CheckpointGate("east", 10, 10, 1, 0, 5),
@@ -274,7 +274,7 @@ class RaceSessionTest(unittest.TestCase):
         return race.update_position(p, *a), race.update_position(p, *b)
 
     def _complete_lap(self, race: RaceSession, y_start: float = 1.0):
-        # Start line, then all four gates in order, then start line again.
+
         if y_start < 0:
             self._cross(race, "p1", (0, -1), (0, 1))
         self._cross(race, "p1", (0, 9), (0, 11))
@@ -285,7 +285,7 @@ class RaceSessionTest(unittest.TestCase):
 
     def test_requires_ordered_checkpoints_and_finishes_after_three_laps(self) -> None:
         race = self._new_race()
-        # Repeated start/finish line crossings alone must never count a lap.
+
         for _ in range(6):
             race.update_position("p1", 0, -1)
             race.update_position("p1", 0, 1)
@@ -310,7 +310,7 @@ class RaceSessionTest(unittest.TestCase):
         self.assertEqual(race.phase, RacePhase.FINISHED)
 
     def test_imported_track_gates_count_only_complete_ordered_laps(self) -> None:
-        # Exercise the actual imported-track gates by crossing each one in sequence.
+
         race = RaceSession()
         race.add_player("p1")
         race.add_player("p2")
@@ -319,13 +319,13 @@ class RaceSessionTest(unittest.TestCase):
         self.assertTrue(race.begin_countdown())
         self.assertTrue(race.start({"p1": (15.0, -5.0), "p2": (15.0, 5.0)}))
 
-        # The cars launch toward negative X across the new track's start line.
+
         launch = race.update_position("p1", -1.0, -5.0)
         self.assertEqual(launch["type"], "LAP_STARTED")
 
         for expected_lap in range(1, RaceSession.LAPS_TO_FINISH + 1):
             for gate in TRACK_CHECKPOINTS:
-                # Points on either side of each gate simulate the server's swept crossing check.
+
                 start = (gate.x - gate.normal_x * 10, gate.y - gate.normal_y * 10)
                 end = (gate.x + gate.normal_x * 10, gate.y + gate.normal_y * 10)
                 race.update_position("p1", *start)
@@ -356,8 +356,8 @@ class RaceSessionTest(unittest.TestCase):
 
         for expected_lap in range(1, RaceSession.LAPS_TO_FINISH + 1):
             for gate in TRACK_CHECKPOINTS:
-                # Enter the radius zone diagonally so checkpoint progress no longer
-                # depends on matching an approximate gate normal from the map.
+
+
                 result = race.update_position("p1", gate.x - 45.0, gate.y - 45.0)
                 if result is None:
                     result = race.update_position("p1", gate.x + 45.0, gate.y + 45.0)

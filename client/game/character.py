@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 
 def _load_vehicle_sound(base: Any, sound_dir: Path, filename: str) -> Any | None:
-    """Try an OS-correct absolute path, then Panda's existing virtual path."""
+
     absolute_path = Filename.from_os_specific(str(sound_dir / filename)).getFullpath()
     for candidate in (absolute_path, f"sounds/{filename}"):
         try:
@@ -194,7 +194,7 @@ class Character:
         self.coolant_fx.hide()
 
     def activate_nitro(self) -> None:
-        # Nitro must not bypass the off-track engine lock.
+
         if self.is_off_track:
             return
         self.nitro_timer = 3.5
@@ -225,7 +225,7 @@ class Character:
             self.tire_sound.stop()
 
     def reset_for_race(self, pos: Vec3, heading: float) -> None:
-        """Clear transient driving state and place the car at its new race spawn."""
+
         self.model.setPos(pos)
         self.model.setH(heading)
         self.speed = 0.0
@@ -283,7 +283,7 @@ class Character:
         return False
 
     def toggle_engine(self) -> tuple[bool, bool]:
-        # Keep the engine locked until the car has returned to the track.
+
         if self.is_off_track:
             self.engine_on = False
             self._starter_jerk_timer = 0.0
@@ -411,7 +411,7 @@ class Character:
                 self.tire_sound.stop()
 
     def update_multiplayer_audio(self, key_map: dict[str, bool], dt: float) -> None:
-        """Drive the existing engine and tire loops from authoritative online state."""
+
         self._starter_jerk_timer = max(0.0, self._starter_jerk_timer - max(0.0, dt))
         slip_angle = calculate_slip_angle(
             self.model.getH(),
@@ -423,7 +423,7 @@ class Character:
         self.update_tire_sound(key_map, slip_angle)
 
     def stop_vehicle_audio(self) -> None:
-        """Stop looping vehicle audio when an online race is not active."""
+
         self.rpm = 0.0
         for sound in (self.engine_sound, self.tire_sound):
             if sound is not None and sound.status() == sound.PLAYING:

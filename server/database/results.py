@@ -1,4 +1,4 @@
-"""Persist only completed results emitted by the authoritative race session."""
+
 
 import logging
 
@@ -20,7 +20,7 @@ async def persist_completed_match(
     winner_id: int,
     duration_seconds: float,
 ) -> bool:
-    """Store a validated result once; repeated delivery is idempotent."""
+
     if player_one_id == player_two_id or winner_id not in {player_one_id, player_two_id}:
         raise ValueError("Match participants and winner are invalid")
     if duration_seconds < 0:
@@ -37,7 +37,7 @@ async def persist_completed_match(
     try:
         await session.commit()
     except IntegrityError:
-        # A concurrent duplicate insert means another handler already saved it.
+
         await session.rollback()
         return False
     except SQLAlchemyError:
@@ -55,7 +55,7 @@ async def persist_completed_race(
     winner_id: int,
     session: AsyncSession | None = None,
 ) -> bool:
-    """Persist only a server-produced finish and optionally reuse a caller's session."""
+
     if result.get("reason") != "completed" or result.get("phase") != "FINISHED":
         return False
     match_id = result.get("match_id")

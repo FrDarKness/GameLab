@@ -14,11 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 class NetworkClient:
-    """Bridge the game thread to an asyncio WebSocket worker using queues.
 
-    Panda3D stays on the caller's thread; network callbacks only enqueue plain
-    Python messages for the game loop to consume.
-    """
 
     def __init__(
         self,
@@ -46,7 +42,7 @@ class NetworkClient:
         self._async_stop: asyncio.Event | None = None
 
     def connect(self) -> bool:
-        """Start the background worker once; return False if it is already running."""
+
         with self._lifecycle_lock:
             if self._thread is not None and self._thread.is_alive():
                 return False
@@ -62,7 +58,7 @@ class NetworkClient:
             return True
 
     def disconnect(self, timeout: float | None = 5.0) -> bool:
-        """Request a graceful worker shutdown and wait up to ``timeout`` seconds."""
+
         with self._lifecycle_lock:
             thread = self._thread
             if thread is None or not thread.is_alive():
@@ -80,7 +76,7 @@ class NetworkClient:
         return not thread.is_alive()
 
     def send_message(self, message: dict[str, Any]) -> bool:
-        """Queue a JSON-serializable message without waiting for network I/O."""
+
         if not isinstance(message, dict):
             raise TypeError("message must be a dictionary")
         json.dumps(message)
@@ -92,11 +88,11 @@ class NetworkClient:
         return True
 
     def get_message(self, timeout: float | None = None) -> dict[str, Any]:
-        """Block for one queued message; frame code should prefer ``drain_messages``."""
+
         return self.incoming_queue.get(timeout=timeout)
 
     def drain_messages(self, max_messages: int | None = None) -> list[dict[str, Any]]:
-        """Return currently queued messages so the game loop can update the scene."""
+
         messages: list[dict[str, Any]] = []
         while max_messages is None or len(messages) < max_messages:
             try:
@@ -165,7 +161,7 @@ class NetworkClient:
             )
 
     async def _run_connection(self, websocket: Any) -> None:
-        """Run independent send/receive tasks until either side or shutdown ends."""
+
         receiver_task = asyncio.create_task(self._receive_messages(websocket))
         sender_task = asyncio.create_task(self._send_messages(websocket))
         stop_task = asyncio.create_task(self._async_stop.wait())
@@ -190,7 +186,7 @@ class NetworkClient:
             self._message_handler.handle_raw_message(raw_message)
 
     async def _send_messages(self, websocket: Any) -> None:
-        """Poll the thread-safe outgoing queue and serialize sends on the event loop."""
+
         while not self._async_stop.is_set():
             try:
                 message = self.outgoing_queue.get_nowait()

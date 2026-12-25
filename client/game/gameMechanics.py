@@ -1,13 +1,13 @@
-#eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIzIiwiaWF0IjoxNzk3ODk0MTg0LCJleHAiOjE3OTc4OTc3ODR9.548qU2bAiuPgT7xyxC90josM75sdSMSl1n7hN87msog
+
 import os
-#ver1
+
 import sys
 import math
 from pathlib import Path
 from panda3d.core import loadPrcFileData
 
-# glTF assets must use identical world axes on Windows and Linux. Set this
-# before ShowBase or any model loader is initialized.
+
+
 loadPrcFileData("GameLab", "coordinate-system z-up-right")
 
 from direct.showbase.ShowBase import ShowBase
@@ -57,7 +57,7 @@ class GameMechanics(ShowBase):
 
     def __init__(self) -> None:
         super().__init__()
-        # Set the empty scene color so the horizon reads as a clear blue sky.
+
         self.setBackgroundColor(0.43, 0.70, 0.96, 1.0)
 
         props = WindowProperties()
@@ -109,7 +109,7 @@ class GameMechanics(ShowBase):
         self.clock = ClockObject.getGlobalClock()
 
         self.terrain = Map(self)
-        # Spawn on the opening straight instead of above the map origin.
+
         self.player = Character(
             self,
             Vec3(CAR_SPAWN_X, CAR_SPAWN_Y, CAR_SPAWN_Z),
@@ -151,13 +151,13 @@ class GameMechanics(ShowBase):
         self.init_camera()
         self.init_input()
 
-        # Pick an installed font per platform so Cyrillic HUD text works on Linux too.
+
         font_candidates = (
             Path(r"C:\Windows\Fonts\arial.ttf"),
             Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
             Path("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"),
             Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"),
-            # Omarchy's Arch-based image installs Liberation Sans in this directory.
+
             Path("/usr/share/fonts/liberation/LiberationSans-Regular.ttf"),
         )
         font_path = next((path for path in font_candidates if path.is_file()), None)
@@ -191,9 +191,9 @@ class GameMechanics(ShowBase):
         ry = (self.interface._map_max_y - self.interface._map_min_y) * 0.35
 
         self.sector_points = [
-            (cx - rx, cy),  # Сектор 1
-            (cx, cy + ry),  # Сектор 2
-            (cx + rx, cy),  # Сектор 3
+            (cx - rx, cy),
+            (cx, cy + ry),
+            (cx + rx, cy),
         ]
         if cy < -10.0:
             self.sector_points[1] = (cx, cy - ry)
@@ -201,7 +201,7 @@ class GameMechanics(ShowBase):
         self._create_finish_line()
 
         self.remote_cars: dict[str, RemoteCar] = {}
-        # Solo recovery progress follows the same ordered road points as online races.
+
         self._singleplayer_last_position = Vec3(self.player.get_pos())
         self._singleplayer_checkpoint_index = 0
         self._singleplayer_lap_started = False
@@ -245,7 +245,7 @@ class GameMechanics(ShowBase):
             self.interface.update_layout(aspect_ratio)
 
     def reset_car_for_race(self, state: dict[str, Any] | None = None) -> None:
-        """Reset local controls and effects using the server's fresh spawn snapshot."""
+
         if state is None:
             pos = Vec3(CAR_SPAWN_X, CAR_SPAWN_Y, CAR_SPAWN_Z)
             heading = CAR_SPAWN_HEADING
@@ -366,8 +366,8 @@ class GameMechanics(ShowBase):
                 props.setMouseMode(WindowProperties.M_confined)
             else:
                 props.setMouseMode(WindowProperties.M_relative)
-            # camera_heading is an offset from the car heading in update_camera;
-            # copying the absolute heading here applies the car turn a second time.
+
+
             self.player.camera_heading = 0.0
             self.player.camera_pitch = 15.0
         else:
@@ -409,7 +409,7 @@ class GameMechanics(ShowBase):
             return
 
         if self.interface.room_ready and self.interface.race_started:
-            # The server owns multiplayer ability state and broadcasts the result.
+
             if self.interface.network is not None:
                 self.interface.network.send_message({
                     "action": "USE_ABILITY",
@@ -434,7 +434,7 @@ class GameMechanics(ShowBase):
         self.ground_collision()
         self.player.speed = 0.0
         self.player.velocity_vec = Vec3(0, 0, 0)
-        # A local recovery jump must not be interpreted as driving through a gate.
+
         self._singleplayer_last_position = Vec3(self.player.get_pos())
         self.player.off_track_timer = 0.0
         self._off_track_notice_elapsed = 0.0
@@ -448,7 +448,7 @@ class GameMechanics(ShowBase):
     def _segment_reaches_point(
         previous: Vec3, current: Vec3, point_x: float, point_y: float, radius: float
     ) -> bool:
-        """Detect a fast local car crossing a checkpoint's circular road zone."""
+
         dx = current.getX() - previous.getX()
         dy = current.getY() - previous.getY()
         length_sq = dx * dx + dy * dy
@@ -463,7 +463,7 @@ class GameMechanics(ShowBase):
 
     @staticmethod
     def _segment_crosses_start(previous: Vec3, current: Vec3) -> bool:
-        """Use the server's one-way start crossing to arm or reset solo recovery progress."""
+
         start_x, start_y = RACE_START_CENTER
         previous_side = -(previous.getX() - start_x)
         current_side = -(current.getX() - start_x)
@@ -474,7 +474,7 @@ class GameMechanics(ShowBase):
         return abs(crossing_y - start_y) <= 35.0
 
     def _update_singleplayer_recovery_progress(self) -> None:
-        """Save the most recently passed solo checkpoint, never the nearest future one."""
+
         current = Vec3(self.player.get_pos())
         previous = self._singleplayer_last_position
         self._singleplayer_last_position = current
@@ -525,7 +525,7 @@ class GameMechanics(ShowBase):
             self.interface._reset_minimap_checkpoint_progress(next_name)
 
     def _spawn_oil_puddle(self, pos: Vec3) -> None:
-        # Match the visible patch to the larger slip radius used below.
+
         cm = CardMaker("oil_puddle")
         cm.setFrame(
             -OIL_PUDDLE_RADIUS,
@@ -541,8 +541,8 @@ class GameMechanics(ShowBase):
         self.oil_puddles.append({"node": node, "pos": Vec3(pos), "ttl": 5.0})
 
     def _update_abilities_and_hazards(self, dt: float) -> None:
-        # A server snapshot can briefly clear the flag while local track detection
-        # is still confirming the exit. Keep the warning driven by either source.
+
+
         off_track_notice = (
             self.player.is_off_track or self._off_track_candidate_time >= 0.15
         )
@@ -567,7 +567,7 @@ class GameMechanics(ShowBase):
             self.player.off_track_timer = 0.0
             self.interface.off_track_label.hide()
 
-        # 3. Лужи масла (живут 5 сек) и проверка заноса
+
         p_pos = self.player.get_pos()
         for puddle in list(self.oil_puddles):
             puddle["ttl"] -= dt
@@ -581,7 +581,7 @@ class GameMechanics(ShowBase):
             ) < OIL_PUDDLE_RADIUS:
                 self.player.trigger_oil_slip()
 
-        # 4. Выталкивание при столкновении со 2-м игроком.
+
         for rcar in self.remote_cars.values():
             r_pos = rcar.node.getPos(self.render)
             dx = p_pos.getX() - r_pos.getX()
@@ -647,7 +647,7 @@ class GameMechanics(ShowBase):
         finish_node.setPos(0.0, 0.0, finish_z)
 
         rows = 2
-        # Match the server's x=0 finish plane and span the full road in Y.
+
         cols = 40
         cell_w = 1.1
         cell_l = 1.1
@@ -709,15 +709,15 @@ class GameMechanics(ShowBase):
         if not self.interface.room_ready and not self.interface.race_over:
             self.player.movement(self.key_map, dt)
         elif self.interface.room_ready and self.interface.race_started and not self.interface.race_over:
-            # Multiplayer motion comes from the server, so update the retained
-            # Character audio loops here instead of relying on movement().
+
+
             self.player.update_multiplayer_audio(self.key_map, dt)
         else:
             self.player.stop_vehicle_audio()
         self.player.mouse_look(self.key_map, dt)
         if not self.interface.room_ready and not self.interface.race_over:
-            # In single-player, follow the collision surface. In multiplayer the
-            # server's synchronized Z is authoritative, so do not snap it locally.
+
+
             self.ground_collision()
         self.update_camera(dt)
         self._update_remote_cars(dt)
@@ -769,18 +769,18 @@ class GameMechanics(ShowBase):
                 if not isinstance(player_id, str) or not isinstance(state, dict):
                     continue
                 if player_id == self.interface.player_id:
-                    # Keep server snapshots as interpolation targets to avoid visible snaps.
+
                     self._local_server_position = Vec3(
                         state["x"], state["y"], state["z"]
                     )
                     self._local_server_heading = float(state["heading"])
                     if state.get("recovered") is True:
-                        # Recovery is a deliberate teleport, so snap once and clear the
-                        # local exit debounce before the next controls packet is sent.
+
+
                         self.player.model.setPos(self._local_server_position)
                         self.player.model.setH(self._local_server_heading)
-                        # Clear stale local motion so the next controls packet agrees
-                        # with the server's recovered on-track state.
+
+
                         self.player.velocity_vec = Vec3(0, 0, 0)
                         self.player.engine_on = False
                         self.player.is_off_track = False
@@ -799,8 +799,8 @@ class GameMechanics(ShowBase):
                         self.player.overheat_level = float(state["overheat_level"])
                     if isinstance(state.get("is_overheated"), bool):
                         self.player.is_overheated = state["is_overheated"]
-                    # Preserve local F/Q/E inputs against delayed snapshots; still
-                    # honor server-enforced off-track and overheat engine locks.
+
+
                     if self.player.is_off_track or (
                         self.player.is_overheated and self.player.overheat_level > 30.0
                     ):
@@ -838,7 +838,7 @@ class GameMechanics(ShowBase):
             remote_car.update(dt)
 
     def _smooth_local_server_pose(self, dt: float) -> None:
-        """Ease the local car toward server snapshots instead of snapping at 25 Hz."""
+
         if self._local_server_position is None or self._local_server_heading is None:
             return
         alpha = 1.0 - math.exp(-18.0 * max(0.0, dt))

@@ -1,4 +1,4 @@
-"""Focused checks for the shared solo and multiplayer driving equations."""
+
 
 import unittest
 
@@ -39,7 +39,7 @@ class SharedDrivingPhysicsTest(unittest.TestCase):
 
         state = car.update({"handbrake": True}, 0.1)
 
-        # Character applies its handbrake drag and the normal coasting drag.
+
         self.assertAlmostEqual(state["speed"], 18.95)
 
     def test_off_track_drag_is_shared_with_the_solo_character(self) -> None:

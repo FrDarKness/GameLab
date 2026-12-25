@@ -1,4 +1,4 @@
-"""Database package exports."""
+
 
 from server.database.models import Base, MatchResult, UserAccount
 from server.database.session import get_session, initialize_database

@@ -15,8 +15,8 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize persistence on startup when configured, then yield to FastAPI."""
-    # Local clients can start without a configured database; account routes return 503.
+
+
     await initialize_database()
     yield
 
@@ -29,7 +29,7 @@ app.include_router(websocket_router)
 
 @app.exception_handler(SQLAlchemyError)
 async def database_error_handler(_request: Request, exc: SQLAlchemyError) -> JSONResponse:
-    """Keep SQL details out of API responses while returning a retryable status."""
+
     logger.exception("Database operation failed", exc_info=exc)
     return JSONResponse(
         status_code=503,

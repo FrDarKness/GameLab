@@ -1,4 +1,4 @@
-"""Read the small public profile displayed in a multiplayer room."""
+
 
 import logging
 
@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 async def get_public_profile(account_id: int) -> dict[str, str | int | None]:
-    """Return a player's nickname and completed wins for the in-game scoreboard."""
+
     try:
         factory = async_sessionmaker(bind=get_engine(), expire_on_commit=False)
         async with factory() as session:
@@ -26,6 +26,6 @@ async def get_public_profile(account_id: int) -> dict[str, str | int | None]:
             if profile is not None:
                 return {"login": profile[0], "wins": int(profile[1])}
     except Exception:
-        # A profile lookup must not disconnect players from a room if the DB is down.
+
         logger.exception("Could not load scoreboard profile for account %s", account_id)
     return {"login": "Player", "wins": None}

@@ -1,4 +1,4 @@
-"""Non-blocking account login and registration requests for the game client."""
+
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 
 
 class AccountAuthClient:
-    """Send account requests on a worker and publish plain results to the UI queue."""
+
 
     def __init__(self, api_base: str, results: Queue[dict[str, Any]]) -> None:
         self.api_base = api_base.rstrip("/")
@@ -19,7 +19,7 @@ class AccountAuthClient:
         self._busy = Event()
 
     def submit(self, login: str, password: str, *, register: bool = False) -> bool:
-        """Start login (or register then login) without blocking Panda3D's frame."""
+
         if self._busy.is_set():
             return False
         self._busy.set()

@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 TOTAL_RACE_LAPS = 3
 
 
-# noinspection PyArgumentList
+
 class Interface:
     _ROOM_DIGITS = frozenset("0123456789")
 
@@ -49,7 +49,7 @@ class Interface:
         self._game_events: Queue[dict[str, Any]] = Queue()
         self._pending_room_keys: list[str] = []
         self._pending_room_snapshot: tuple[str, int] | None = None
-        # Public nickname/win snapshots arrive as room events and are rendered here.
+
         self._leaderboard_profiles: dict[str, tuple[str, int | None]] = {}
         self._last_room_text = ""
         self._last_room_cursor = 0
@@ -71,7 +71,7 @@ class Interface:
         self.status = self._label("Choose an option", 0.23, scale=0.047)
         self.room_label = self._label("", 0.05, scale=0.06)
 
-        # Account credentials are entered in-game; the returned JWT stays in memory.
+
         self.auth_login_entry = DirectEntry(
             parent=self.frame,
             initialText="",
@@ -97,7 +97,7 @@ class Interface:
         )
         self.auth_server_entry = DirectEntry(
             parent=self.frame,
-            # Keep protocol and route out of the input; the client adds them on submit.
+
             initialText=self._display_server_address(self._endpoint),
             scale=0.042,
             width=30,
@@ -229,7 +229,7 @@ class Interface:
             command=self.send_ready,
             pos=(0.0, 0, 0.9),
         )
-        # A separate centered result panel keeps the winner and exit action clear.
+
         self.race_result_frame = DirectFrame(
             parent=game.aspect2d,
             frameColor=(0.025, 0.045, 0.075, 0.96),
@@ -263,8 +263,8 @@ class Interface:
             pos=(0, 0, -0.19),
         )
         self.race_result_frame.hide()
-        # Use the same attribute name throughout the UI lifecycle so layout and
-        # playback updates target this player instance.
+
+
         self.music_player = MusicPlayer(game)
         self.race_status.hide()
         self.race_leave_button.hide()
@@ -294,20 +294,20 @@ class Interface:
             if h > 0:
                 self.update_layout(w / float(h))
 
-        # Let players enter the offline mode without creating an account first.
+
         self._show_main_menu()
 
     def update_layout(self, aspect_ratio: float) -> None:
         edge_x = max(1.0, aspect_ratio)
 
         if hasattr(self, "music_player"):
-            # Keep the music controls centered above the race HUD.
+
             self.music_player.set_pos(0.0, 0.91)
 
         if hasattr(self, "dashboard_root"):
             self.dashboard_root.setPos(edge_x - 0.41, 0, -0.66)
         if hasattr(self, "leaderboard_panel"):
-            # Leave a clear strip under the top-right room-exit button.
+
             self.leaderboard_panel.setPos(edge_x - 0.47, 0, 0.60)
 
         if hasattr(self, "minimap_root"):
@@ -783,8 +783,8 @@ class Interface:
         )
         self.finish_marker.setPos(fx, 0, fz)
 
-        # Plot the exact server checkpoint centers so their route can be checked
-        # directly against the drawn track before changing lap rules again.
+
+
         self._checkpoint_order = [name for name, _, _ in TRACK_ROUTE_CHECKPOINTS]
         self._minimap_checkpoint_markers: dict[str, Any] = {}
         self._completed_minimap_checkpoints: set[str] = set()
@@ -821,7 +821,7 @@ class Interface:
         return clamped_x, clamped_z
 
     def _set_minimap_next_checkpoint(self, next_checkpoint: Any) -> None:
-        """Color completed, next, and pending route points on the minimap."""
+
         for name, marker in self._minimap_checkpoint_markers.items():
             if name in self._completed_minimap_checkpoints:
                 color = (0.2, 0.9, 0.4, 1.0)
@@ -832,7 +832,7 @@ class Interface:
             marker.setColorScale(*color)
 
     def _reset_minimap_checkpoint_progress(self, next_checkpoint: Any = None) -> None:
-        """Start a fresh ordered checkpoint pass after race start or lap finish."""
+
         self._completed_minimap_checkpoints.clear()
         if next_checkpoint not in self._minimap_checkpoint_markers:
             next_checkpoint = self._checkpoint_order[0] if self._checkpoint_order else None
@@ -841,7 +841,7 @@ class Interface:
     def mark_minimap_checkpoint_passed(
         self, checkpoint_name: str, next_checkpoint: Any
     ) -> None:
-        """Show a passed point on the minimap without adding a separate text label."""
+
         if checkpoint_name in self._minimap_checkpoint_markers:
             self._completed_minimap_checkpoints.add(checkpoint_name)
         self._set_minimap_next_checkpoint(next_checkpoint)
@@ -880,8 +880,8 @@ class Interface:
             self.dashboard_root.show()
             self.minimap_root.show()
             self.ability_slot_frame.show()
-            # Multiplayer uses race_status for its lap count; keep the solo
-            # score label hidden there to avoid displaying the count twice.
+
+
             if self.room_ready or self.race_started:
                 self.score_label.hide()
             else:
@@ -895,7 +895,7 @@ class Interface:
             self.score_label.hide()
 
     def _build_leaderboard(self) -> None:
-        """Create the compact two-player win counter in the top-right HUD."""
+
         self.leaderboard_panel = DirectFrame(
             parent=self.game.aspect2d,
             frameColor=(0.025, 0.045, 0.075, 0.88),
@@ -924,7 +924,7 @@ class Interface:
         self.leaderboard_panel.hide()
 
     def _apply_leaderboard_profiles(self, profiles: Any) -> None:
-        """Validate room profile snapshots before displaying server-owned wins."""
+
         if not isinstance(profiles, list):
             return
         for profile in profiles:
@@ -943,7 +943,7 @@ class Interface:
         self._refresh_leaderboard()
 
     def _refresh_leaderboard(self) -> None:
-        """Order the local driver first and refresh both visible HUD rows."""
+
         players = list(self._leaderboard_profiles.items())
         players.sort(key=lambda item: item[0] != self.player_id)
         for index, row in enumerate(self.leaderboard_rows):
@@ -1111,7 +1111,7 @@ class Interface:
     def offer_lap_abilities(self, lap: int) -> None:
         if lap == self.ability_system.last_offered_lap:
             return
-        # A completed lap replaces the previous equipped item with this lap's pick.
+
         self.ability_system.equipped = None
         self.ability_system.is_used = False
         self._reset_ability_slot_ui()
@@ -1175,14 +1175,14 @@ class Interface:
 
     @staticmethod
     def _display_server_address(value: str) -> str:
-        """Show only host and port even when settings contain a full WS URL."""
+
         candidate = value.strip()
         parsed = urlsplit(candidate if "://" in candidate else f"//{candidate}")
         return parsed.netloc or candidate
 
     @staticmethod
     def _normalize_websocket_url(value: str) -> str | None:
-        """Turn an IP:port entry (or a legacy full URL) into the room endpoint."""
+
         candidate = value.strip()
         if not candidate:
             return None
@@ -1214,7 +1214,7 @@ class Interface:
 
     @staticmethod
     def _derive_api_base(websocket_url: str) -> str:
-        """Use the manually configured WebSocket host for the HTTP account API."""
+
         parsed = urlsplit(websocket_url)
         scheme = {"ws": "http", "wss": "https"}.get(parsed.scheme, "http")
         if not parsed.netloc:
@@ -1222,13 +1222,13 @@ class Interface:
         return f"{scheme}://{parsed.netloc}"
 
     def _show_auth_screen(self) -> None:
-        """Ask for an account only after the player selects multiplayer."""
+
         self.game.gameplay_active = False
         self.game.render.hide()
         self._set_leaderboard_visible(False)
         self.frame.show()
         self.title["text"] = "ACCOUNT LOGIN"
-        # The centered title fits the panel; BACK stays in its upper-left corner.
+
         self.title.setPos(0, 0, 0.48)
         self.status.setPos(0, 0, 0.23)
         self.back_button.setPos(-0.61, 0, 0.60)
@@ -1332,7 +1332,7 @@ class Interface:
         self._show_main_menu()
 
     def show_multiplayer(self) -> None:
-        # Authentication is needed for room traffic, but never for offline play.
+
         if not self._access_token:
             self._show_auth_screen()
             return
@@ -1340,7 +1340,7 @@ class Interface:
         self.title.setPos(0, 0, 0.48)
         self.back_button.setPos(-0.38, 0, -0.60)
         self.back_button.setScale(0.75)
-        # The account form shares this frame, so hide it before showing room actions.
+
         self.auth_login_entry["focus"] = 0
         self.auth_password_entry["focus"] = 0
         for widget in (
@@ -1437,7 +1437,7 @@ class Interface:
         return self.network.send_message({"action": "CAR_CONTROLS", "controls": controls})
 
     def request_car_recovery(self) -> bool:
-        """Ask the server to apply its checkpoint teleport for an off-track car."""
+
         if not self.room_ready or self.network is None:
             return False
         return self.network.send_message({"action": "RECOVER_CAR"})
@@ -1773,8 +1773,8 @@ class Interface:
             elif event_type == "COUNTDOWN":
                 self.race_status["text"] = f"STARTING IN {message.get('seconds', '?')}"
             elif event_type == "RACE_STARTED":
-                # The server sends both clean spawn snapshots so a new race cannot
-                # inherit the previous gear, pose, heat, or ability state.
+
+
                 local_state = None
                 cars = message.get("cars")
                 if isinstance(cars, list):
@@ -1809,7 +1809,7 @@ class Interface:
                             )
                         else:
                             self._set_minimap_next_checkpoint(message.get("next_checkpoint"))
-                        # The minimap circles show checkpoint progress; avoid a duplicate text label.
+
                         self.race_status["text"] = f"LAP {lap}/{TOTAL_RACE_LAPS}"
                     else:
                         self._reset_minimap_checkpoint_progress(message.get("next_checkpoint"))
@@ -1823,7 +1823,7 @@ class Interface:
                     self.game._spawn_oil_puddle(
                         Vec3(message.get("x", 0.0), message.get("y", 0.0), message.get("z", 0.0)))
                 if player_id == self.player_id:
-                    # The authoritative event confirms the effect; mirror its local visuals.
+
                     if ability == "nitro":
                         self.game.player.activate_nitro()
                     elif ability == "coolant":
@@ -1870,7 +1870,7 @@ class Interface:
             self.status["text"] = "Connecting to server…"
 
     def _process_auth_results(self) -> None:
-        """Apply account worker results on Panda3D's main thread."""
+
         while True:
             try:
                 result = self._auth_results.get_nowait()
@@ -1884,11 +1884,11 @@ class Interface:
                 if not isinstance(token, str) or not isinstance(login, str):
                     self.status["text"] = "Server returned an invalid login response"
                     continue
-                # Keep the short-lived token in memory and use the address just authenticated.
+
                 self._access_token = token
                 self._endpoint = self._pending_auth_endpoint
                 self.auth_password_entry.enterText("")
-                # Continue into room creation/joining after multiplayer login.
+
                 self.show_multiplayer()
                 self.status["text"] = f"Welcome, {login}"
             else:

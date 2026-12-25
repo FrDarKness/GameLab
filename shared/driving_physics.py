@@ -1,4 +1,4 @@
-"""Pure driving equations shared by the solo client and authoritative server."""
+
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from shared.track_constants import OFF_TRACK_FRICTION
 
 
-# Keep the gear curve and steering constants in one place so online and offline
-# cars respond to the same controls.
+
+
 GEAR_SPECS: dict[int, tuple[float, float]] = {
     -1: (-15.0, 0.8),
     0: (0.0, 0.0),
@@ -35,7 +35,7 @@ EFFECTIVE_WHEELBASE = 5.2
 
 @dataclass(frozen=True)
 class DrivingMotionState:
-    """The small numeric state needed to integrate one planar car step."""
+
 
     x: float = 0.0
     y: float = 0.0
@@ -49,7 +49,7 @@ class DrivingMotionState:
 
 @dataclass(frozen=True)
 class DrivingMotionInput:
-    """Validated controls plus engine state for one physics step."""
+
 
     gear: int = 0
     engine_on: bool = False
@@ -65,7 +65,7 @@ class DrivingMotionInput:
 
 @dataclass(frozen=True)
 class DrivingMotionResult:
-    """Updated numeric motion and the slip data used by client visuals/audio."""
+
 
     state: DrivingMotionState
     starter_jerk_timer: float
@@ -79,7 +79,7 @@ def calculate_slip_angle(
     velocity_y: float,
     speed: float,
 ) -> float:
-    """Measure planar velocity against the car's Panda +Y forward direction."""
+
     velocity_length = math.hypot(velocity_x, velocity_y)
     if velocity_length <= 1.0 or speed <= 0.5:
         return 0.0
@@ -98,7 +98,7 @@ def advance_driving_motion(
     controls: DrivingMotionInput,
     dt: float,
 ) -> DrivingMotionResult:
-    """Apply Character's speed, steering, yaw, and grip equations without Panda nodes."""
+
     dt = max(0.0, float(dt))
     gear = controls.gear if controls.gear in GEAR_SPECS else 0
     gear_limit, acceleration_multiplier = GEAR_SPECS[gear]

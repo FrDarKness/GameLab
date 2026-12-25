@@ -10,26 +10,26 @@ if TYPE_CHECKING:
 
 
 class RoomNotFoundError(LookupError):
-    """Raised when a requested room code is not present in the live registry."""
+    pass
 
 
 class RoomFullError(ValueError):
-    """Raised when a player tries to join a room that already has two members."""
+    pass
 
 
 class SameAccountError(ValueError):
-    """Raised when one authenticated account attempts to occupy both seats."""
+    pass
 
 
 class RoomManager:
-    """Serialize room membership changes and provide live rooms to handlers."""
+
 
     def __init__(self) -> None:
         self._rooms: dict[str, Room] = {}
         self._lock = asyncio.Lock()
 
     async def create_room(self, websocket: "WebSocket", account_id: int) -> tuple[Room, str]:
-        """Create a unique room and attach its authenticated first player."""
+
         async with self._lock:
             room_id = self._generate_room_id()
             while room_id in self._rooms:
@@ -44,7 +44,7 @@ class RoomManager:
     async def join_room(
         self, room_id: str, websocket: "WebSocket", account_id: int
     ) -> tuple[Room, str, list[tuple[str, "WebSocket"]]]:
-        """Join an existing room, rejecting full rooms and duplicate accounts."""
+
         async with self._lock:
             room = self._rooms.get(room_id)
             if room is None:
@@ -62,7 +62,7 @@ class RoomManager:
     async def disconnect(
         self, room_id: str, player_id: str
     ) -> tuple[Room | None, list[tuple[str, "WebSocket"]]]:
-        """Remove a member and return peers who need a disconnect notification."""
+
         async with self._lock:
             room = self._rooms.get(room_id)
             if room is None:
@@ -77,14 +77,14 @@ class RoomManager:
             return None, []
 
     async def get_room(self, room_id: str) -> Room | None:
-        """Return the current room snapshot under the registry lock."""
+
         async with self._lock:
             return self._rooms.get(room_id)
 
     async def get_other_players(
         self, room_id: str, player_id: str
     ) -> list[tuple[str, "WebSocket"]]:
-        """Return current recipients excluding the player who sent the message."""
+
         async with self._lock:
             room = self._rooms.get(room_id)
             if room is None:
@@ -98,7 +98,7 @@ class RoomManager:
     async def start_race(
         self, room_id: str
     ) -> tuple[bool, Room | None, list[tuple[str, "WebSocket"]]]:
-        """Attempt the room's guarded transition from countdown into racing."""
+
         async with self._lock:
             room = self._rooms.get(room_id)
             if room is None:
@@ -109,7 +109,7 @@ class RoomManager:
     async def finish_race(
         self, room_id: str
     ) -> tuple[bool, Room | None, list[tuple[str, "WebSocket"]]]:
-        """Apply a finish only when the room's RaceSession already has a result."""
+
         async with self._lock:
             room = self._rooms.get(room_id)
             if room is None:

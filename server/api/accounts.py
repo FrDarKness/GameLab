@@ -1,4 +1,4 @@
-"""Registration, login, account details, and authenticated match statistics."""
+
 
 import asyncio
 import logging
@@ -34,7 +34,7 @@ async def current_account(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
     session: SessionDependency,
 ) -> UserAccount:
-    """Resolve identity only from a signed bearer token, never a client user ID."""
+
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -60,7 +60,7 @@ CurrentAccount = Annotated[UserAccount, Depends(current_account)]
 
 @router.post("/auth/register", response_model=AccountResponse, status_code=201)
 async def register(payload: RegisterRequest, session: SessionDependency) -> UserAccount:
-    """Hash the password off the event loop and create a unique account record."""
+
     account = UserAccount(
         login=payload.login.lower(),
         password_hash=await asyncio.to_thread(hash_password, payload.password),
@@ -81,7 +81,7 @@ async def register(payload: RegisterRequest, session: SessionDependency) -> User
 
 @router.post("/auth/login", response_model=TokenResponse)
 async def login(payload: LoginRequest, session: SessionDependency) -> TokenResponse:
-    """Verify credentials and issue a signed token without revealing which field failed."""
+
     account = await session.scalar(
         select(UserAccount).where(UserAccount.login == payload.login.lower())
     )
@@ -105,13 +105,13 @@ async def login(payload: LoginRequest, session: SessionDependency) -> TokenRespo
 
 @router.get("/account/me", response_model=AccountResponse)
 async def account_info(account: CurrentAccount) -> UserAccount:
-    """Return the account selected by the verified bearer token."""
+
     return account
 
 
 @router.get("/account/stats", response_model=AccountStatsResponse)
 async def account_stats(account: CurrentAccount, session: SessionDependency) -> AccountStatsResponse:
-    """Count only persisted matches in which the authenticated account participated."""
+
     participated = or_(
         MatchResult.player_one_id == account.id,
         MatchResult.player_two_id == account.id,
@@ -138,7 +138,7 @@ async def account_matches(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> MatchHistoryResponse:
-    """Return the authenticated player's paginated match history."""
+
     matches = (await session.scalars(
         select(MatchResult)
         .where(or_(MatchResult.player_one_id == account.id, MatchResult.player_two_id == account.id))

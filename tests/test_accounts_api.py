@@ -1,4 +1,4 @@
-"""API and persistence tests against an isolated in-memory SQLite database."""
+
 
 import os
 import unittest
@@ -123,7 +123,7 @@ class AccountAPITest(unittest.IsolatedAsyncioTestCase):
                 winner_id=first["id"],
                 session=session,
             ))
-            # Disconnect results and other incomplete races are deliberately omitted.
+
             self.assertFalse(await persist_completed_race(
                 result={
                     "match_id": "unfinished",

@@ -1,4 +1,4 @@
-"""Authoritative car state using the same planar driving equations as Character."""
+
 
 from __future__ import annotations
 
@@ -24,12 +24,12 @@ from shared.track_constants import (
 
 @dataclass
 class CarSimulator:
-    """Integrate one car's authoritative state from validated player controls."""
 
-    # Keep these tuning values aligned with Character; the server owns race motion.
+
+
     x: float = 0.0
     y: float = 0.0
-    # Keep the car model's lowest wheel point level with the shared track surface.
+
     z: float = CAR_SPAWN_Z
     heading: float = 0.0
     speed: float = 0.0
@@ -55,7 +55,7 @@ class CarSimulator:
     GEAR_SPECS = SHARED_GEAR_SPECS
 
     def snapshot(self) -> dict[str, Any]:
-        """Return the authoritative pose to initialize both clients in a room."""
+
         return {
             "x": self.x,
             "y": self.y,
@@ -74,7 +74,7 @@ class CarSimulator:
         }
 
     def update(self, controls: dict[str, Any], dt: float) -> dict[str, Any]:
-        """Advance authoritative motion, clamping large frame gaps to limit jumps."""
+
         dt = min(max(dt, 0.0), 0.1)
         self.just_recovered = False
         gear = controls.get("gear", self.gear)
@@ -83,14 +83,14 @@ class CarSimulator:
         was_off_track = self.is_off_track
         self.is_off_track = controls.get("off_track", False) is True
         if self.is_off_track:
-            # The server enforces the same engine lock as the local Character.
+
             self.engine_on = False
             self.starter_jerk_timer = 0.0
         else:
             self.engine_on = controls.get("engine_on", self.engine_on) is True
         if self.is_off_track:
             self.off_track_timer += dt
-            # Cut the engine once on the transition, then let the driver restart.
+
             if not was_off_track:
                 self.engine_on = False
             if self.off_track_timer >= 5.0:
@@ -103,7 +103,7 @@ class CarSimulator:
         if self.nitro_timer > 0.0:
             self.speed = min(165.0, self.speed + 55.0 * dt)
 
-        # Keep thermal updates in Character's order: abilities first, then heat.
+
         if self.is_overheated and self.overheat_level > 30.0:
             self.engine_on = False
         if self.coolant_timer > 0.0:
@@ -161,7 +161,7 @@ class CarSimulator:
         return self.snapshot()
 
     def resolve_collision(self, other: "CarSimulator", radius: float = 2.4) -> bool:
-        """Separate overlapping cars and exchange part of their normal velocity."""
+
         dx, dy = other.x - self.x, other.y - self.y
         distance = math.hypot(dx, dy)
         if distance >= radius:
@@ -188,10 +188,10 @@ class CarSimulator:
         return True
 
     def recover_to_checkpoint(self) -> dict[str, Any]:
-        """Snap to the last selected center-of-road pad and mark the next snapshot."""
+
         self.x = self.checkpoint_x
         self.y = self.checkpoint_y
-        # Recovery returns the car to the fixed road plane.
+
         self.z = CAR_SPAWN_Z
         self.heading = self.checkpoint_heading
         self.speed = self.velocity_x = self.velocity_y = 0.0
@@ -203,13 +203,13 @@ class CarSimulator:
         return self.snapshot()
 
     def set_recovery_checkpoint(self, x: float, y: float, heading: float) -> None:
-        """Remember the last server-confirmed race checkpoint for off-track recovery."""
+
         self.checkpoint_x = float(x)
         self.checkpoint_y = float(y)
         self.checkpoint_heading = float(heading)
 
     def use_ability(self, ability: str) -> dict[str, Any] | None:
-        """Apply one validated ability to authoritative car state."""
+
         if self.ability_used_this_lap:
             return None
         if ability == "nitro":

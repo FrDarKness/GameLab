@@ -1,4 +1,4 @@
-"""Async SQLAlchemy engine setup, suitable for PostgreSQL and test databases."""
+
 
 from collections.abc import AsyncGenerator
 import os
@@ -15,7 +15,7 @@ _engine_lock = Lock()
 
 
 def get_engine() -> AsyncEngine:
-    """Create the process-wide async engine once from DATABASE_URL."""
+
     global _engine, _engine_url
     url = os.getenv("DATABASE_URL")
     if not url:
@@ -30,7 +30,7 @@ def get_engine() -> AsyncEngine:
 
 
 async def initialize_database() -> None:
-    """Create tables asynchronously on startup when a database URL is configured."""
+
     if os.getenv("DATABASE_URL"):
         engine = get_engine()
         async with engine.begin() as connection:
@@ -38,7 +38,7 @@ async def initialize_database() -> None:
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:
-    """Yield a request-scoped session and translate missing DB configuration to 503."""
+
     try:
         engine = get_engine()
     except RuntimeError as exc:
