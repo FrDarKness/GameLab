@@ -1530,6 +1530,13 @@ class Interface:
             value = raw_state.get(field)
             if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
                 state[field] = max(0.0, float(value))
+        for field in ("velocity_x", "velocity_y"):
+            value = raw_state.get(field)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+                state[field] = max(-1_000_000.0, min(1_000_000.0, float(value)))
+        gear = raw_state.get("gear")
+        if isinstance(gear, int) and not isinstance(gear, bool) and gear in range(-1, 7):
+            state["gear"] = gear
         value = raw_state.get("off_track_timer")
         if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
             state["off_track_timer"] = max(0.0, float(value))

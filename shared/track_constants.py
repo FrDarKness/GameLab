@@ -21,7 +21,7 @@ RACE_START_CENTER = (0.0, 0.0)
 # and lower-left section before returning along the long diagonal.
 TRACK_ROUTE_CHECKPOINTS: tuple[tuple[str, float, float], ...] = (
     ("northwest_bend", -1092.5, -500.0),
-    ("upper_hairpin", -900.0, -793.0),
+    ("left_bend_exit", -1100.0, -650.0),
     ("southwest_lower_turn", -1365.0, -3602.0),
     ("lower_diagonal", -662.5, -3000.0),
     ("upper_diagonal", 342.5, -1000.0),

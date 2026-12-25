@@ -1,4 +1,4 @@
-"""Small server-side counterpart to Character's driving equations."""
+"""Authoritative car state using the same planar driving equations as Character."""
 
 from __future__ import annotations
 
@@ -6,6 +6,12 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+from shared.driving_physics import (
+    GEAR_SPECS as SHARED_GEAR_SPECS,
+    DrivingMotionInput,
+    DrivingMotionState,
+    advance_driving_motion,
+)
 from shared.track_constants import (
     CAR_SPAWN_Z,
     ENGINE_COOLING_OFF_RATE,
@@ -13,7 +19,6 @@ from shared.track_constants import (
     ENGINE_HEAT_BASE_RATE,
     ENGINE_HEAT_SPEED_RATE,
     ENGINE_NITRO_HEAT_RATE,
-    OFF_TRACK_FRICTION,
 )
 
 
@@ -30,6 +35,8 @@ class CarSimulator:
     speed: float = 0.0
     velocity_x: float = 0.0
     velocity_y: float = 0.0
+    steer_angle: float = 0.0
+    yaw_rate: float = 0.0
     gear: int = 0
     engine_on: bool = False
     starter_jerk_timer: float = 0.0
@@ -48,11 +55,7 @@ class CarSimulator:
     checkpoint_heading: float = 0.0
     just_recovered: bool = False
 
-    GEAR_SPECS = {
-        -1: (-15.0, 0.8), 0: (0.0, 0.0), 1: (30.0, 1.5),
-        2: (50.0, 1.3), 3: (70.0, 1.1), 4: (90.0, 0.9),
-        5: (120.5, 0.7), 6: (140.0, 0.4),
-    }
+    GEAR_SPECS = SHARED_GEAR_SPECS
 
     def snapshot(self) -> dict[str, Any]:
         """Return the authoritative pose to initialize both clients in a room."""
@@ -62,6 +65,9 @@ class CarSimulator:
             "z": self.z,
             "heading": self.heading,
             "speed": self.speed,
+            "velocity_x": self.velocity_x,
+            "velocity_y": self.velocity_y,
+            "gear": self.gear,
             "engine_on": self.engine_on,
             "is_off_track": self.is_off_track,
             "off_track_timer": self.off_track_timer,
@@ -96,6 +102,19 @@ class CarSimulator:
                 self.recover_to_checkpoint()
         else:
             self.off_track_timer = 0.0
+        if controls.get("starter_jerk") is True and not self.is_off_track:
+            self.starter_jerk_timer = 0.35
+        self.nitro_timer = max(0.0, self.nitro_timer - dt)
+        self.spikes_timer = max(0.0, self.spikes_timer - dt)
+        if self.jump_velocity or self.jump_offset:
+            self.jump_offset = max(0.0, self.jump_offset + self.jump_velocity * dt)
+            self.jump_velocity -= 22.0 * dt
+            if self.jump_offset == 0.0:
+                self.jump_velocity = 0.0
+        if self.nitro_timer > 0.0:
+            self.speed = min(165.0, self.speed + 55.0 * dt)
+
+        # Keep thermal updates in Character's order: abilities first, then heat.
         if self.is_overheated and self.overheat_level > 30.0:
             self.engine_on = False
         if self.coolant_timer > 0.0:
@@ -110,73 +129,44 @@ class CarSimulator:
             if self.overheat_level >= 100.0:
                 self.engine_on = False
                 self.is_overheated = True
+                self.nitro_timer = 0.0
         else:
             cooling_rate = ENGINE_COOLING_OFF_RATE if not self.engine_on else ENGINE_COOLING_ON_RATE
             self.overheat_level = max(0.0, self.overheat_level - cooling_rate * dt)
             if self.is_overheated and self.overheat_level <= 30.0:
                 self.is_overheated = False
-        if controls.get("starter_jerk") is True and not self.is_off_track:
-            self.starter_jerk_timer = 0.35
-        self.nitro_timer = max(0.0, self.nitro_timer - dt)
-        self.spikes_timer = max(0.0, self.spikes_timer - dt)
-        if self.jump_velocity or self.jump_offset:
-            self.jump_offset = max(0.0, self.jump_offset + self.jump_velocity * dt)
-            self.jump_velocity -= 22.0 * dt
-            if self.jump_offset == 0.0:
-                self.jump_velocity = 0.0
-        if self.nitro_timer > 0.0:
-            self.speed = min(165.0, self.speed + 55.0 * dt)
 
-        forward = controls.get("forward") is True
-        backward = controls.get("backward") is True
-        left = controls.get("left") is True
-        right = controls.get("right") is True
-        handbrake = controls.get("handbrake") is True
-        clutch = controls.get("clutch") is True
-        gear_limit, accel_mult = self.GEAR_SPECS[self.gear]
-
-        if not self.engine_on and self.starter_jerk_timer > 0:
-            self.starter_jerk_timer = max(0.0, self.starter_jerk_timer - dt)
-            if self.gear > 0:
-                self.speed = min(1.5, self.speed + 12.0 * dt)
-            elif self.gear < 0:
-                self.speed = max(-1.5, self.speed - 12.0 * dt)
-        if handbrake:
-            self.speed = max(0.0, self.speed - 22.0 * dt) if self.speed > 0 else min(0.0, self.speed + 22.0 * dt)
-        if self.engine_on and forward and self.gear != 0 and not clutch:
-            if self.gear > 0:
-                self.speed = min(gear_limit, self.speed + 5.0 * accel_mult * dt) if self.speed < gear_limit else max(gear_limit, self.speed - 9.0 * dt)
-            elif self.speed > gear_limit:
-                self.speed = max(gear_limit, self.speed - 5.0 * accel_mult * dt)
-        elif backward:
-            self.speed = max(0.0, self.speed - 6.5 * dt) if self.speed > 0 else min(0.0, self.speed + 6.5 * dt)
-        elif self.starter_jerk_timer <= 0:
-            friction = OFF_TRACK_FRICTION if self.is_off_track else 6.0
-            self.speed = (
-                max(0.0, self.speed - friction * dt)
-                if self.speed > 0
-                else min(0.0, self.speed + friction * dt)
-            )
-
-        if abs(self.speed) > 0.2:
-            turn = 60.0 * min(1.0, abs(self.speed) / 12.0) * (-1 if self.speed < 0 else 1)
-            if handbrake:
-                turn *= 1.25
-            if left:
-                self.heading += turn * dt
-            if right:
-                self.heading -= turn * dt
-
-        radians = math.radians(self.heading)
-        # Panda3D positive heading turns local +Y toward world -X.
-        forward_x, forward_y = -math.sin(radians) * self.speed, math.cos(radians) * self.speed
-        grip = max(2.0, 7.0 * (1.0 - (abs(self.speed) / 100.0 * 0.5)))
-        if handbrake:
-            grip *= 0.35
-        self.velocity_x += (forward_x - self.velocity_x) * grip * dt
-        self.velocity_y += (forward_y - self.velocity_y) * grip * dt
-        self.x += self.velocity_x * dt
-        self.y += self.velocity_y * dt
+        motion_result = advance_driving_motion(
+            DrivingMotionState(
+                x=self.x,
+                y=self.y,
+                heading=self.heading,
+                speed=self.speed,
+                velocity_x=self.velocity_x,
+                velocity_y=self.velocity_y,
+                steer_angle=self.steer_angle,
+                yaw_rate=self.yaw_rate,
+            ),
+            DrivingMotionInput(
+                gear=self.gear,
+                engine_on=self.engine_on,
+                starter_jerk_timer=self.starter_jerk_timer,
+                is_off_track=self.is_off_track,
+                forward=controls.get("forward") is True,
+                backward=controls.get("backward") is True,
+                left=controls.get("left") is True,
+                right=controls.get("right") is True,
+                handbrake=controls.get("handbrake") is True,
+                clutch=controls.get("clutch") is True,
+            ),
+            dt,
+        )
+        motion = motion_result.state
+        self.x, self.y = motion.x, motion.y
+        self.heading, self.speed = motion.heading, motion.speed
+        self.velocity_x, self.velocity_y = motion.velocity_x, motion.velocity_y
+        self.steer_angle, self.yaw_rate = motion.steer_angle, motion.yaw_rate
+        self.starter_jerk_timer = motion_result.starter_jerk_timer
         from shared.track_constants import CAR_ROOT_GROUND_OFFSET, TRACK_SURFACE_Z
         self.z = TRACK_SURFACE_Z + CAR_ROOT_GROUND_OFFSET + self.jump_offset
         return self.snapshot()

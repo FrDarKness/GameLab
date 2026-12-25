@@ -700,6 +700,12 @@ class GameMechanics(ShowBase):
 
         if not self.interface.room_ready and not self.interface.race_over:
             self.player.movement(self.key_map, dt)
+        elif self.interface.room_ready and self.interface.race_started and not self.interface.race_over:
+            # Multiplayer motion comes from the server, so update the retained
+            # Character audio loops here instead of relying on movement().
+            self.player.update_multiplayer_audio(self.key_map, dt)
+        else:
+            self.player.stop_vehicle_audio()
         self.player.mouse_look(self.key_map, dt)
         if not self.interface.room_ready and not self.interface.race_over:
             # In single-player, follow the collision surface. In multiplayer the
@@ -781,6 +787,8 @@ class GameMechanics(ShowBase):
                     self.player.speed = state["speed"]
                     if isinstance(state.get("engine_on"), bool):
                         self.player.engine_on = state["engine_on"]
+                    if isinstance(state.get("gear"), int) and not isinstance(state.get("gear"), bool):
+                        self.player.gear = state["gear"]
                     if isinstance(state.get("is_off_track"), bool):
                         self.player.is_off_track = state["is_off_track"]
                     if isinstance(state.get("off_track_timer"), (int, float)):
@@ -793,11 +801,17 @@ class GameMechanics(ShowBase):
                         self.player.nitro_timer = float(state["nitro_timer"])
                     if isinstance(state.get("spikes_timer"), (int, float)):
                         self.player.spiked_tires_timer = float(state["spikes_timer"])
-                    heading = math.radians(state["heading"])
-                    self.player.velocity_vec = Vec3(
-                        -math.sin(heading) * state["speed"],
-                        math.cos(heading) * state["speed"], 0,
-                    )
+                    self.player.is_airborne = state["z"] > CAR_SPAWN_Z + 0.02
+                    if "velocity_x" in state and "velocity_y" in state:
+                        self.player.velocity_vec = Vec3(
+                            state["velocity_x"], state["velocity_y"], 0
+                        )
+                    else:
+                        heading = math.radians(state["heading"])
+                        self.player.velocity_vec = Vec3(
+                            -math.sin(heading) * state["speed"],
+                            math.cos(heading) * state["speed"], 0,
+                        )
                     continue
                 remote_car = self.remote_cars.get(player_id)
                 if remote_car is None:
