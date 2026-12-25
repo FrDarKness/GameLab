@@ -1,7 +1,10 @@
 from panda3d.core import Vec3
 import sys
 import math
+import logging
 from pathlib import Path
+from typing import Any
+from panda3d.core import Filename
 from shared.driving_physics import (
     DRIVE_ACCELERATION,
     GEAR_SPECS,
@@ -26,6 +29,23 @@ from shared.track_constants import (
     ENGINE_NITRO_HEAT_RATE,
     OFF_TRACK_FRICTION,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _load_vehicle_sound(base: Any, sound_dir: Path, filename: str) -> Any | None:
+    """Try an OS-correct absolute path, then Panda's existing virtual path."""
+    absolute_path = Filename.from_os_specific(str(sound_dir / filename)).getFullpath()
+    for candidate in (absolute_path, f"sounds/{filename}"):
+        try:
+            sound = base.loader.loadSfx(candidate)
+        except Exception as exc:
+            logger.debug("Panda3D could not load vehicle sound %s: %s", candidate, exc)
+            continue
+        if sound is not None:
+            return sound
+    logger.warning("Vehicle sound asset could not be loaded: %s", sound_dir / filename)
+    return None
 
 
 class Character:
@@ -106,23 +126,15 @@ class Character:
         self.max_rpm = 7500.0
 
         sound_dir = Path(__file__).resolve().parent / "sounds"
-        self.engine_sound = None
-        try:
-            self.engine_sound = base.loader.loadSfx(str(sound_dir / "engine_loop_01.mp3"))
-            if self.engine_sound is not None:
-                self.engine_sound.setLoop(True)
-                self.engine_sound.setVolume(0.35)
-        except OSError:
-            self.engine_sound = None
+        self.engine_sound = _load_vehicle_sound(base, sound_dir, "engine_loop_01.mp3")
+        if self.engine_sound is not None:
+            self.engine_sound.setLoop(True)
+            self.engine_sound.setVolume(0.35)
 
-        self.tire_sound = None
-        try:
-            self.tire_sound = base.loader.loadSfx(str(sound_dir / "tire_screech.wav"))
-            if self.tire_sound is not None:
-                self.tire_sound.setLoop(True)
-                self.tire_sound.setVolume(0.0)
-        except OSError:
-            self.tire_sound = None
+        self.tire_sound = _load_vehicle_sound(base, sound_dir, "tire_screech.wav")
+        if self.tire_sound is not None:
+            self.tire_sound.setLoop(True)
+            self.tire_sound.setVolume(0.0)
 
     def _init_ability_visuals(self) -> None:
         from panda3d.core import (

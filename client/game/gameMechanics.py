@@ -777,6 +777,7 @@ class GameMechanics(ShowBase):
                         self.player.jump_offset = 0.0
                         self.player.z_velocity = 0.0
                         self.player.is_airborne = False
+                        self.player.engine_on = False
                         self.player.is_off_track = False
                         self.player.off_track_timer = 0.0
                         self._off_track_candidate_time = 0.0
@@ -785,10 +786,6 @@ class GameMechanics(ShowBase):
                         self._recovery_request_elapsed = 0.0
                         self.interface.off_track_label.hide()
                     self.player.speed = state["speed"]
-                    if isinstance(state.get("engine_on"), bool):
-                        self.player.engine_on = state["engine_on"]
-                    if isinstance(state.get("gear"), int) and not isinstance(state.get("gear"), bool):
-                        self.player.gear = state["gear"]
                     if isinstance(state.get("is_off_track"), bool):
                         self.player.is_off_track = state["is_off_track"]
                     if isinstance(state.get("off_track_timer"), (int, float)):
@@ -797,6 +794,12 @@ class GameMechanics(ShowBase):
                         self.player.overheat_level = float(state["overheat_level"])
                     if isinstance(state.get("is_overheated"), bool):
                         self.player.is_overheated = state["is_overheated"]
+                    # Preserve local F/Q/E inputs against delayed snapshots; still
+                    # honor server-enforced off-track and overheat engine locks.
+                    if self.player.is_off_track or (
+                        self.player.is_overheated and self.player.overheat_level > 30.0
+                    ):
+                        self.player.engine_on = False
                     if isinstance(state.get("nitro_timer"), (int, float)):
                         self.player.nitro_timer = float(state["nitro_timer"])
                     if isinstance(state.get("spikes_timer"), (int, float)):

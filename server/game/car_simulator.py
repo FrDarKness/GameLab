@@ -67,7 +67,6 @@ class CarSimulator:
             "speed": self.speed,
             "velocity_x": self.velocity_x,
             "velocity_y": self.velocity_y,
-            "gear": self.gear,
             "engine_on": self.engine_on,
             "is_off_track": self.is_off_track,
             "off_track_timer": self.off_track_timer,
