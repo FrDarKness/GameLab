@@ -94,13 +94,8 @@ class Character:
 
         self.nitro_timer = 0.0
         self.coolant_timer = 0.0
-        self.spiked_tires_timer = 0.0
         self.oil_slip_timer = 0.0
         self.oil_spin_dir = 1.0
-
-        self.z_velocity = 0.0
-        self.jump_offset = 0.0
-        self.is_airborne = False
 
         self.off_track_timer = 0.0
         self.off_track_limit = 5.0
@@ -198,51 +193,6 @@ class Character:
         self.coolant_fx.setTransparency(TransparencyAttrib.MAlpha)
         self.coolant_fx.hide()
 
-        self.spikes_fx = self.visual_model.attachNewNode("spikes_fx")
-
-        def make_spike_pyramid(radius: float, height: float) -> GeomNode:
-            vformat = GeomVertexFormat.getV3c4()
-            vdata = GeomVertexData("spike", vformat, Geom.UHStatic)
-            vdata.setNumRows(5)
-            vw = GeomVertexWriter(vdata, "vertex")
-            cw = GeomVertexWriter(vdata, "color")
-
-            base_col = (0.35, 0.38, 0.44, 1.0)
-            tip_col = (0.96, 0.98, 1.0, 1.0)
-
-            pts = [
-                (-radius, -radius, 0.0),
-                (radius, -radius, 0.0),
-                (radius, radius, 0.0),
-                (-radius, radius, 0.0),
-                (0.0, 0.0, height),
-            ]
-            for i, p in enumerate(pts):
-                vw.addData3(*p)
-                cw.addData4(*(tip_col if i == 4 else base_col))
-
-            tris = GeomTriangles(Geom.UHStatic)
-            for a, b in ((0, 1), (1, 2), (2, 3), (3, 0)):
-                tris.addVertices(a, b, 4)
-                tris.addVertices(b, a, 4)
-
-            geom = Geom(vdata)
-            geom.addPrimitive(tris)
-            node = GeomNode("spike_pyramid")
-            node.addGeom(geom)
-            return node
-
-        spike_geom = make_spike_pyramid(0.07, 0.28)
-        for sx in (-1.02, 1.02):
-            for sy in (-1.35, 1.35):
-                wheel_cluster = self.spikes_fx.attachNewNode("wheel_spikes")
-                wheel_cluster.setPos(sx, sy, 0.34)
-                wheel_cluster.setR(-90 if sx > 0 else 90)
-                for offset_y, offset_z in ((0.0, 0.0), (-0.14, 0.08), (0.14, -0.08)):
-                    sp = wheel_cluster.attachNewNode(spike_geom)
-                    sp.setPos(offset_y, offset_z, 0.0)
-        self.spikes_fx.hide()
-
     def activate_nitro(self) -> None:
         # Nitro must not bypass the off-track engine lock.
         if self.is_off_track:
@@ -257,19 +207,7 @@ class Character:
         self.coolant_timer = 3.0
         self.coolant_fx.show()
 
-    def activate_spiked_tires(self) -> None:
-        self.spiked_tires_timer = 8.0
-        self.oil_slip_timer = 0.0
-        self.spikes_fx.show()
-
-    def activate_jump(self) -> None:
-        if not self.is_airborne:
-            self.z_velocity = 8.5
-            self.is_airborne = True
-
     def trigger_oil_slip(self) -> None:
-        if self.spiked_tires_timer > 0.0:
-            return
         if self.oil_slip_timer <= 0.0:
             self.oil_slip_timer = 2.0
             self.oil_spin_dir = 1.0 if self.yaw_rate >= 0 else -1.0
@@ -277,15 +215,10 @@ class Character:
     def reset_abilities(self) -> None:
         self.nitro_timer = 0.0
         self.coolant_timer = 0.0
-        self.spiked_tires_timer = 0.0
         self.oil_slip_timer = 0.0
-        self.z_velocity = 0.0
-        self.jump_offset = 0.0
-        self.is_airborne = False
         self.off_track_timer = 0.0
         self.nitro_fx.hide()
         self.coolant_fx.hide()
-        self.spikes_fx.hide()
         if self.engine_sound is not None and self.engine_sound.status() == self.engine_sound.PLAYING:
             self.engine_sound.stop()
         if self.tire_sound is not None and self.tire_sound.status() == self.tire_sound.PLAYING:
@@ -454,7 +387,7 @@ class Character:
             return
 
         abs_speed = abs(self.speed)
-        on_asphalt = not self.is_off_track and not self.is_airborne
+        on_asphalt = not self.is_off_track
 
         braking_or_clutch = (
                 key_map.get("backward", False)
@@ -497,19 +430,6 @@ class Character:
                 sound.stop()
 
     def movement(self, key_map: dict[str, bool], dt: float) -> None:
-        if self.spiked_tires_timer > 0.0:
-            self.spiked_tires_timer = max(0.0, self.spiked_tires_timer - dt)
-            if self.spiked_tires_timer <= 0.0:
-                self.spikes_fx.hide()
-
-        if self.is_airborne:
-            self.jump_offset += self.z_velocity * dt
-            self.z_velocity -= 22.0 * dt
-            if self.jump_offset <= 0.0:
-                self.jump_offset = 0.0
-                self.z_velocity = 0.0
-                self.is_airborne = False
-
         if self.nitro_timer > 0.0:
             self.nitro_timer = max(0.0, self.nitro_timer - dt)
             self.speed = min(165.0, self.speed + 55.0 * dt)

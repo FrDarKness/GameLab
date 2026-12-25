@@ -361,7 +361,7 @@ async def _receive_room_messages(
             })
         elif action == "USE_ABILITY":
             ability = message.get("ability")
-            if ability not in {"nitro", "coolant", "pitstop", "spikes", "oil", "jump"}:
+            if ability not in {"nitro", "coolant", "pitstop", "oil"}:
                 await _send_error(websocket, "INVALID_ABILITY", "Unknown ability")
                 continue
             room = await room_manager.get_room(room_id)

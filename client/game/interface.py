@@ -97,7 +97,8 @@ class Interface:
         )
         self.auth_server_entry = DirectEntry(
             parent=self.frame,
-            initialText=self._endpoint,
+            # Keep protocol and route out of the input; the client adds them on submit.
+            initialText=self._display_server_address(self._endpoint),
             scale=0.042,
             width=30,
             numLines=1,
@@ -108,7 +109,7 @@ class Interface:
         )
         self.auth_server_label = DirectLabel(
             parent=self.frame,
-            text="SERVER WEBSOCKET URL",
+            text="SERVER IP:PORT",
             text_scale=0.026,
             text_fg=(0.72, 0.82, 0.94, 1),
             frameColor=(0, 0, 0, 0),
@@ -1151,7 +1152,7 @@ class Interface:
             parent=self.frame,
             text=text,
             text_fg=(0.92, 0.96, 1, 1),
-            text_align=0,
+            text_align=TextNode.ACenter,
             text_scale=scale,
             frameColor=(0, 0, 0, 0),
             pos=(0, 0, y),
@@ -1173,26 +1174,43 @@ class Interface:
         widget.show() if visible else widget.hide()
 
     @staticmethod
+    def _display_server_address(value: str) -> str:
+        """Show only host and port even when settings contain a full WS URL."""
+        candidate = value.strip()
+        parsed = urlsplit(candidate if "://" in candidate else f"//{candidate}")
+        return parsed.netloc or candidate
+
+    @staticmethod
     def _normalize_websocket_url(value: str) -> str | None:
-        """Accept a WebSocket URL or host and add the room path when omitted."""
+        """Turn an IP:port entry (or a legacy full URL) into the room endpoint."""
         candidate = value.strip()
         if not candidate:
             return None
-        if "://" not in candidate:
-            candidate = f"ws://{candidate}"
-        parsed = urlsplit(candidate)
-        if parsed.scheme not in {"ws", "wss"} or not parsed.netloc:
+        if "://" in candidate:
+            parsed = urlsplit(candidate)
+            scheme = parsed.scheme
+            if scheme not in {"ws", "wss"}:
+                return None
+        else:
+            parsed = urlsplit(f"//{candidate}")
+            scheme = "ws"
+        if not parsed.netloc or parsed.hostname is None:
             return None
         if parsed.username or parsed.password or parsed.fragment:
             return None
         try:
-            parsed.port
+            port = parsed.port
         except ValueError:
             return None
         path = parsed.path.rstrip("/")
-        if path not in {"", "/ws/rooms"} or parsed.query:
+        if (
+            port is None
+            or not 1 <= port <= 65535
+            or path not in {"", "/ws/rooms"}
+            or parsed.query
+        ):
             return None
-        return f"{parsed.scheme}://{parsed.netloc}/ws/rooms"
+        return f"{scheme}://{parsed.netloc}/ws/rooms"
 
     @staticmethod
     def _derive_api_base(websocket_url: str) -> str:
@@ -1210,10 +1228,11 @@ class Interface:
         self._set_leaderboard_visible(False)
         self.frame.show()
         self.title["text"] = "ACCOUNT LOGIN"
-        # Place BACK at the upper-left edge, away from the centered title.
-        self.title.setPos(0.20, 0, 0.48)
-        self.back_button.setPos(-0.55, 0, 0.49)
-        self.back_button.setScale(0.55)
+        # The centered title fits the panel; BACK stays in its upper-left corner.
+        self.title.setPos(0, 0, 0.48)
+        self.status.setPos(0, 0, 0.23)
+        self.back_button.setPos(-0.61, 0, 0.60)
+        self.back_button.setScale(0.45)
         self.status["text"] = "Log in or create an account"
         self.room_label["text"] = ""
         for widget in (self.single_button, self.multiplayer_button):
@@ -1254,7 +1273,7 @@ class Interface:
     def _submit_account_auth(self, *, register: bool) -> None:
         endpoint = self._normalize_websocket_url(self.auth_server_entry.get())
         if endpoint is None:
-            self.status["text"] = "Enter a valid ws:// or wss:// server URL"
+            self.status["text"] = "Enter a valid server IP:port"
             return
         login = self.auth_login_entry.get().strip()
         password = self.auth_password_entry.get()
@@ -1526,7 +1545,7 @@ class Interface:
         value = raw_state.get("overheat_level")
         if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
             state["overheat_level"] = max(0.0, min(100.0, float(value)))
-        for field in ("nitro_timer", "spikes_timer"):
+        for field in ("nitro_timer",):
             value = raw_state.get(field)
             if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
                 state[field] = max(0.0, float(value))
@@ -1809,10 +1828,6 @@ class Interface:
                         self.game.player.activate_nitro()
                     elif ability == "coolant":
                         self.game.player.activate_coolant()
-                    elif ability == "spikes":
-                        self.game.player.activate_spiked_tires()
-                    elif ability == "jump":
-                        self.game.player.activate_jump()
             elif event_type in {"RACE_FINISHED", "RACE_ABORTED"}:
                 self._apply_leaderboard_profiles(message.get("players"))
                 winner_id = message.get("winner_id")

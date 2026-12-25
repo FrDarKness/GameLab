@@ -50,11 +50,15 @@ from shared.track_constants import (
     TRACK_ROUTE_CHECKPOINTS,
 )
 
+OIL_PUDDLE_RADIUS = 3.5
+
 
 class GameMechanics(ShowBase):
 
     def __init__(self) -> None:
         super().__init__()
+        # Set the empty scene color so the horizon reads as a clear blue sky.
+        self.setBackgroundColor(0.43, 0.70, 0.96, 1.0)
 
         props = WindowProperties()
         props.setForeground(True)
@@ -419,10 +423,6 @@ class GameMechanics(ShowBase):
             self.player.activate_coolant()
         elif ability_id == "pitstop":
             self._respawn_at_checkpoint()
-        elif ability_id == "spikes":
-            self.player.activate_spiked_tires()
-        elif ability_id == "jump":
-            self.player.activate_jump()
         elif ability_id == "oil":
             back_vec = self.render.getRelativeVector(self.player.model, Vec3(0, -3.5, 0))
             puddle_pos = self.player.get_pos() + back_vec
@@ -480,7 +480,7 @@ class GameMechanics(ShowBase):
         self._singleplayer_last_position = current
         if self.interface.room_ready or self.interface.race_started or self.interface.race_over:
             return
-        if self.player.is_off_track or self._off_track_candidate_time > 0.0 or self.player.is_airborne:
+        if self.player.is_off_track or self._off_track_candidate_time > 0.0:
             return
 
         if not self._singleplayer_lap_started:
@@ -525,8 +525,14 @@ class GameMechanics(ShowBase):
             self.interface._reset_minimap_checkpoint_progress(next_name)
 
     def _spawn_oil_puddle(self, pos: Vec3) -> None:
+        # Match the visible patch to the larger slip radius used below.
         cm = CardMaker("oil_puddle")
-        cm.setFrame(-1.8, 1.8, -1.8, 1.8)
+        cm.setFrame(
+            -OIL_PUDDLE_RADIUS,
+            OIL_PUDDLE_RADIUS,
+            -OIL_PUDDLE_RADIUS,
+            OIL_PUDDLE_RADIUS,
+        )
         node = self.render.attachNewNode(cm.generate())
         node.setPos(pos.getX(), pos.getY(), pos.getZ() + 0.06)
         node.setP(-90)
@@ -539,7 +545,7 @@ class GameMechanics(ShowBase):
         # is still confirming the exit. Keep the warning driven by either source.
         off_track_notice = (
             self.player.is_off_track or self._off_track_candidate_time >= 0.15
-        ) and not self.player.is_airborne
+        )
         if off_track_notice:
             self._off_track_notice_elapsed += dt
             self.player.off_track_timer += dt
@@ -569,17 +575,19 @@ class GameMechanics(ShowBase):
                 puddle["node"].removeNode()
                 self.oil_puddles.remove(puddle)
                 continue
-            if not self.player.is_airborne:
-                if math.hypot(p_pos.getX() - puddle["pos"].getX(), p_pos.getY() - puddle["pos"].getY()) < 2.2:
-                    self.player.trigger_oil_slip()
+            if math.hypot(
+                p_pos.getX() - puddle["pos"].getX(),
+                p_pos.getY() - puddle["pos"].getY(),
+            ) < OIL_PUDDLE_RADIUS:
+                self.player.trigger_oil_slip()
 
-        # 4. Выталкивание при столкновении со 2-м игроком (если нет шипов)
+        # 4. Выталкивание при столкновении со 2-м игроком.
         for rcar in self.remote_cars.values():
             r_pos = rcar.node.getPos(self.render)
             dx = p_pos.getX() - r_pos.getX()
             dy = p_pos.getY() - r_pos.getY()
             dist = math.hypot(dx, dy)
-            if 0.01 < dist < 3.4 and self.player.spiked_tires_timer <= 0.0:
+            if 0.01 < dist < 3.4:
                 push_dir = Vec3(dx / dist, dy / dist, 0)
                 self.player.velocity_vec += push_dir * (42.0 * dt * 10.0)
                 self.player.model.setPos(self.player.get_pos() + push_dir * 0.35)
@@ -595,7 +603,7 @@ class GameMechanics(ShowBase):
             entry = self.c_queue.getEntry(0)
             ground_z = entry.getSurfacePoint(self.render).getZ()
             self.player.model.setZ(
-                ground_z + CAR_ROOT_GROUND_OFFSET + self.player.jump_offset
+                ground_z + CAR_ROOT_GROUND_OFFSET
             )
 
     def update_camera(self, dt: float) -> None:
@@ -774,9 +782,6 @@ class GameMechanics(ShowBase):
                         # Clear stale local motion so the next controls packet agrees
                         # with the server's recovered on-track state.
                         self.player.velocity_vec = Vec3(0, 0, 0)
-                        self.player.jump_offset = 0.0
-                        self.player.z_velocity = 0.0
-                        self.player.is_airborne = False
                         self.player.engine_on = False
                         self.player.is_off_track = False
                         self.player.off_track_timer = 0.0
@@ -802,9 +807,6 @@ class GameMechanics(ShowBase):
                         self.player.engine_on = False
                     if isinstance(state.get("nitro_timer"), (int, float)):
                         self.player.nitro_timer = float(state["nitro_timer"])
-                    if isinstance(state.get("spikes_timer"), (int, float)):
-                        self.player.spiked_tires_timer = float(state["spikes_timer"])
-                    self.player.is_airborne = state["z"] > CAR_SPAWN_Z + 0.02
                     if "velocity_x" in state and "velocity_y" in state:
                         self.player.velocity_vec = Vec3(
                             state["velocity_x"], state["velocity_y"], 0

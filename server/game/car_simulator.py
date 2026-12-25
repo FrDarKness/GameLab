@@ -46,9 +46,6 @@ class CarSimulator:
     is_overheated: bool = False
     coolant_timer: float = 0.0
     nitro_timer: float = 0.0
-    spikes_timer: float = 0.0
-    jump_offset: float = 0.0
-    jump_velocity: float = 0.0
     ability_used_this_lap: bool = False
     checkpoint_x: float = 0.0
     checkpoint_y: float = 0.0
@@ -73,7 +70,6 @@ class CarSimulator:
             "overheat_level": self.overheat_level,
             "is_overheated": self.is_overheated,
             "nitro_timer": self.nitro_timer,
-            "spikes_timer": self.spikes_timer,
             "recovered": self.just_recovered,
         }
 
@@ -104,12 +100,6 @@ class CarSimulator:
         if controls.get("starter_jerk") is True and not self.is_off_track:
             self.starter_jerk_timer = 0.35
         self.nitro_timer = max(0.0, self.nitro_timer - dt)
-        self.spikes_timer = max(0.0, self.spikes_timer - dt)
-        if self.jump_velocity or self.jump_offset:
-            self.jump_offset = max(0.0, self.jump_offset + self.jump_velocity * dt)
-            self.jump_velocity -= 22.0 * dt
-            if self.jump_offset == 0.0:
-                self.jump_velocity = 0.0
         if self.nitro_timer > 0.0:
             self.speed = min(165.0, self.speed + 55.0 * dt)
 
@@ -167,7 +157,7 @@ class CarSimulator:
         self.steer_angle, self.yaw_rate = motion.steer_angle, motion.yaw_rate
         self.starter_jerk_timer = motion_result.starter_jerk_timer
         from shared.track_constants import CAR_ROOT_GROUND_OFFSET, TRACK_SURFACE_Z
-        self.z = TRACK_SURFACE_Z + CAR_ROOT_GROUND_OFFSET + self.jump_offset
+        self.z = TRACK_SURFACE_Z + CAR_ROOT_GROUND_OFFSET
         return self.snapshot()
 
     def resolve_collision(self, other: "CarSimulator", radius: float = 2.4) -> bool:
@@ -201,11 +191,10 @@ class CarSimulator:
         """Snap to the last selected center-of-road pad and mark the next snapshot."""
         self.x = self.checkpoint_x
         self.y = self.checkpoint_y
-        # A recovery is a full reset onto the road plane, including an active jump.
+        # Recovery returns the car to the fixed road plane.
         self.z = CAR_SPAWN_Z
         self.heading = self.checkpoint_heading
         self.speed = self.velocity_x = self.velocity_y = 0.0
-        self.jump_offset = self.jump_velocity = 0.0
         self.engine_on = False
         self.starter_jerk_timer = 0.0
         self.is_off_track = False
@@ -237,11 +226,6 @@ class CarSimulator:
             self.heading = self.checkpoint_heading
             self.speed = self.velocity_x = self.velocity_y = 0.0
             self.is_off_track = False
-        elif ability == "spikes":
-            self.spikes_timer = 8.0
-        elif ability == "jump":
-            if self.jump_offset == 0.0:
-                self.jump_velocity = 8.5
         elif ability == "oil":
             radians = math.radians(self.heading)
             self.ability_used_this_lap = True
