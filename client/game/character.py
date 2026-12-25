@@ -124,7 +124,7 @@ class Character:
         self.engine_sound = _load_vehicle_sound(base, sound_dir, "engine_loop_01.mp3")
         if self.engine_sound is not None:
             self.engine_sound.setLoop(True)
-            self.engine_sound.setVolume(0.35)
+            self.engine_sound.setVolume(0.2)
 
         self.tire_sound = _load_vehicle_sound(base, sound_dir, "tire_screech.wav")
         if self.tire_sound is not None:
@@ -133,7 +133,6 @@ class Character:
 
     def _init_ability_visuals(self) -> None:
         from panda3d.core import (
-            CardMaker,
             Geom,
             GeomNode,
             GeomTriangles,
@@ -184,15 +183,6 @@ class Character:
         )
         self.nitro_fx.hide()
 
-        cm = CardMaker("fx_card")
-        cm.setFrame(-1.05, 1.05, -1.15, 1.15)
-        self.coolant_fx = self.visual_model.attachNewNode(cm.generate())
-        self.coolant_fx.setPos(0, 1.0, 0.85)
-        self.coolant_fx.setP(-90)
-        self.coolant_fx.setColor(0.35, 0.95, 1.0, 0.40)
-        self.coolant_fx.setTransparency(TransparencyAttrib.MAlpha)
-        self.coolant_fx.hide()
-
     def activate_nitro(self) -> None:
 
         if self.is_off_track:
@@ -205,7 +195,6 @@ class Character:
         self.overheat_level = 0.0
         self.is_overheated = False
         self.coolant_timer = 3.0
-        self.coolant_fx.show()
 
     def trigger_oil_slip(self) -> None:
         if self.oil_slip_timer <= 0.0:
@@ -218,7 +207,6 @@ class Character:
         self.oil_slip_timer = 0.0
         self.off_track_timer = 0.0
         self.nitro_fx.hide()
-        self.coolant_fx.hide()
         if self.engine_sound is not None and self.engine_sound.status() == self.engine_sound.PLAYING:
             self.engine_sound.stop()
         if self.tire_sound is not None and self.tire_sound.status() == self.tire_sound.PLAYING:
@@ -313,9 +301,6 @@ class Character:
             self.coolant_timer = max(0.0, self.coolant_timer - dt)
             self.overheat_level = 0.0
             self.is_overheated = False
-            if self.coolant_timer <= 0.0:
-                self.coolant_fx.hide()
-            return
 
         is_throttling = (self.engine_on and key_map.get("forward", False)) or self.nitro_timer > 0.0
         if is_throttling:
