@@ -4,7 +4,7 @@
 
 ## Что понадобится
 
-* **Python 3.13 x64** — на обоих компьютерах.
+* **Python 3.13** — на обоих компьютерах.
 * **Docker Desktop** — только на хосте.
 * **Tailscale** — на обоих компьютерах.
 * Доступ к исходному коду **GameLab**.
@@ -18,13 +18,14 @@
 ## 1. Скачай исходный код и настрой окружение (оба ПК)
 
 1. Скачай и распакуй архив.
-3. Установи **Python 3.13 x64** с [официального сайта Python](https://python.org).
+3. Установи **Python 3.13**.
 4. Открой shell в корневой папке проекта (где лежат `compose.yaml` и `requirements.txt`), заменив путь ниже на свой, и установи зависимости:
 
 ```shell
 py -3.13 -m venv .venv
 .\.venv\Scripts\python -m pip install --upgrade pip
 .\.venv\Scripts\python -m pip install -r requirements.txt
+.\.venv\Scripts\python -m pip install -r server/requirements.txt
 ```
 
 > Выполни эти команды на **обоих** компьютерах.
