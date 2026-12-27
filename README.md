@@ -22,10 +22,9 @@
 4. Открой shell в корневой папке проекта (где лежат `compose.yaml` и `requirements.txt`), заменив путь ниже на свой, и установи зависимости:
 
 ```shell
-cd "C:\Users\ТВОЁ_ИМЯ\Downloads\GameLab-testing-final"
 py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python -m pip install --upgrade pip
+.\.venv\Scripts\python -m pip install -r requirements.txt
 ```
 
 > Выполни эти команды на **обоих** компьютерах.
@@ -34,14 +33,14 @@ py -3.13 -m venv .venv
 
 ## 2. Хост: установи и запусти Docker Desktop
 
-1. Скачай и установи [Docker Desktop для Windows](https://docker.com), затем запусти его. Оставь стандартный движок **Linux containers / WSL 2**.
+1. Скачай и установи [Docker Desktop](https://docker.com), затем запусти его. Оставь стандартный движок **Linux containers / WSL 2**.
 2. Если установщик попросит включить или обновить WSL, открой shell **от имени администратора**, выполни команду, перезагрузи ПК и снова открой Docker Desktop:
 
 ```shell
 wsl --install
 ```
 
-3. В shell, открытом в корневой папке GameLab, создай файл конфигурации `.env` (если его ещё нет) и открой его в Блокноте:
+3. В shell, открытом в корневой папке GameLab, создай файл конфигурации `.env` (если его ещё нет) и открой:
 
 ```shell
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
@@ -71,7 +70,7 @@ docker compose ps
 
 1. Установи [Tailscale для Windows](https://tailscale.com) на обоих компьютерах.
 2. Для быстрой тестовой игры войди в **один и тот же аккаунт** на обоих компьютерах.
-3. На **хосте** нажми значок Tailscale в системном трее Windows и скопируй его **Tailscale IP** (адрес вида `100.x.x.x`).
+3. На **хосте** нажми значок Tailscale и скопируй его **Tailscale IP** (адрес вида `100.x.x.x`).
 
 > **Важно:** клиенту нужно сообщать именно Tailscale IP **хоста** (где запущен Docker). Свой IP клиента никуда вводить не нужно. Публичный IP и проброс портов на роутере не требуются.
 
@@ -90,7 +89,7 @@ Invoke-RestMethod http://100.x.x.x:8000/health
 2. Из корневой папки проекта запусти клиент игры:
 
 ```shell
-.\.venv\Scripts\python.exe -m client.main
+.\.venv\Scripts\python -m client.main
 ```
 
 3. На экране входа в поле **SERVER WEBSOCKET URL** введи:
@@ -110,7 +109,7 @@ Invoke-RestMethod http://100.x.x.x:8000/health
 1. Открой ещё одно окно shell в папке GameLab на **хосте** и запусти клиент игры:
 
 ```shell
-.\.venv\Scripts\python.exe -m client.main
+.\.venv\Scripts\python -m client.main
 ```
 
 2. В поле **SERVER WEBSOCKET URL** укажи локальный адрес:
