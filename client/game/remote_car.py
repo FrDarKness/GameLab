@@ -1,6 +1,4 @@
-from pathlib import Path
 import math
-import sys
 from typing import Any
 
 from panda3d.core import NodePath, Vec3
